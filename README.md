@@ -4,7 +4,8 @@ A skateboard for *The Killing Antidote*: Jodi calls her board with a key, rides,
 heelflips and shove-its, grabs, grinds rails and ledges with balance, manuals, picks the board up and carries it on her back.
 AltUI's followers ride along on boards of their own, jump low obstacles and now and then throw a trick or grind an edge; they never
 fall. The underside shows a picture from a folder (a built-in deck comes with it), the grip tape has a colour of its own, both per
-figure. Made for the skatepark map [Dead Ollie](https://github.com/Zyiakk/DeadOllie), rideable everywhere.
+figure. Made for the skatepark map [Dead Ollie](https://github.com/Zyiakk/DeadOllie), rideable everywhere. Downloads: [GitHub releases](../../releases) and
+[Nexus Mods](https://www.nexusmods.com/thekillingantidote/mods/1215).
 
 ![Jodi and a follower riding in Dead Ollie, the full pipe behind them](versions/0.1.0/screenshots/02-riding-with-a-follower.jpg)
 
