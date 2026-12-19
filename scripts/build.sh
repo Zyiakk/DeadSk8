@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds build/DeadSk8.pak (/Game/Mod/DeadSk8) and installs it to the game's Mods/. Usage: scripts/build.sh [--no-deploy]
-# Steps: board textures (tools/ds_skin.py) and the built-in deck picture (tools/ds_deck.py) -> stage 7: the sounds (sound_synth.py; imported with
+# Steps: board textures (tools/ds_skin.py) and the built-in deck picture (tools/ds_deck.py) -> 0.2.0: the trick stamp's words
+# (tools/ds_stamp.py; imported by scripts/import_stamps.py) -> stage 7: the sounds (sound_synth.py; imported with
 # the board by scripts/import_sounds.py) -> board mesh in Blender (tools/blender/ds_board.py, from scripts/deadsk8/model.py) -> the
 # rider's animations on her kit rig (tools/blender/ds_rider.py, read from AltUI's kit export in $EXTRACTED; scripts/deadsk8/anims.py spec)
 # -> unit tests (incl. the 2D ride simulation) -> kit import (scripts/import_board.py) -> BPGen twice: the animations first (their own
-# manifest beside the FBX files; the board's Blueprint names them), then augments, W_DS_Diag, BP_DS_Board, BP_DS_Caller, loader and
+# manifest beside the FBX files; the board's Blueprint names them), then augments, W_DS_Diag, BP_DS_Board, W_DS_Stamp, BP_DS_Caller, loader and
 # mod tables -> kit test (scripts/test_ride_kit.py) -> Wine cook -> pak -> verify_modpak.py + scripts/verify_cooked.py -> Mods/.
 # The game must be closed (ue.sh and wincook.sh refuse otherwise).
 # Needs in the kit: /Game/Mod/TKA_BlueprintLoader/BlueprintToLoad_Struct and /Game/Project/Tables/DLC_Struct (stand-ins, never
@@ -27,6 +28,11 @@ python3 "$W/tools/ds_skin.py" "$H/tex" > "$H/skin.log" 2>&1 || fail skin "$H/ski
 grep -q "SKIN OK 15$" "$H/skin.log" || fail skin "$H/skin.log"
 python3 "$W/tools/ds_deck.py" "$H/tex" > "$H/deck.log" 2>&1 || fail deck "$H/deck.log"       # stage 2: the built-in deck picture
 grep -q "DECK OK 1 files" "$H/deck.log" || fail deck "$H/deck.log"
+# 0.2.0 task 7b: the trick stamp's words, white ink for the runtime tint (names.STAMP_WORDS)
+NST=$(cd "$W/scripts" && python3 -c 'from deadsk8 import names; print(len(names.STAMP_WORDS))')
+rm -rf "$H/stamp/words"
+python3 "$W/tools/ds_stamp.py" "$H/stamp/words" > "$H/stamp.log" 2>&1 || fail stamps "$H/stamp.log"
+grep -q "STAMPS OK: $NST words" "$H/stamp.log" || fail stamps "$H/stamp.log"
 blender -b --factory-startup --python-exit-code 1 --python "$W/tools/blender/ds_board.py" -- "$H" > "$H/board.log" 2>&1 || fail board "$H/board.log"
 grep -E "^BOARD OK [0-9]+$" "$H/board.log" || fail board "$H/board.log"
 # her riding pose and falls: our keys on the kit's rig (read at build time, never in the repo), checked against deck and ground
@@ -40,12 +46,13 @@ NSND=$(cd "$W/scripts" && python3 -c 'from deadsk8 import sound; print(len(sound
 rm -rf "$H/sound"
 python3 "$W/scripts/deadsk8/sound_synth.py" "$H/sound" > "$H/sound.log" 2>&1 || fail sounds "$H/sound.log"
 grep -q "SOUNDS OK $NSND\$" "$H/sound.log" || fail sounds "$H/sound.log"
-(cd "$W" && python3 -m unittest tests.test_board tests.test_model tests.test_ride tests.test_sim tests.test_gen tests.test_pose tests.test_rider tests.test_look tests.test_deck_art tests.test_grind tests.test_mirror tests.test_carry tests.test_follow tests.test_sounds tests.test_loose tests.test_spots tests.test_vert_bowl)
+(cd "$W" && python3 -m unittest tests.test_board tests.test_model tests.test_ride tests.test_sim tests.test_gen tests.test_pose tests.test_rider tests.test_look tests.test_deck_art tests.test_grind tests.test_mirror tests.test_carry tests.test_follow tests.test_sounds tests.test_loose tests.test_spots tests.test_vert_bowl tests.test_stamp)
 
 rm -rf "$KIT/Content/Mod/$MOD"
-"$ALTUI_DEV/scripts/edtest.sh" "$W/scripts/import_board.py" "$W/scripts/import_sounds.py" > "$H/import.log" 2>&1 || fail import "$H/import.log"
+"$ALTUI_DEV/scripts/edtest.sh" "$W/scripts/import_board.py" "$W/scripts/import_sounds.py" "$W/scripts/import_stamps.py" > "$H/import.log" 2>&1 || fail import "$H/import.log"
 grep -q "EDTEST PASS" "$H/import.log" && ! grep -q "EDTEST FAIL" "$H/import.log" || fail import "$H/import.log"
 grep -q "EDTEST PASS sounds $NSND" "$H/import.log" || fail "sound import" "$H/import.log"
+grep -q "EDTEST PASS stamps $NST" "$H/import.log" || fail "stamp import" "$H/import.log"
 python3 "$W/assets/gen/gen_deadsk8.py"
 # the animations first (their own manifest beside the FBX files): the board's Blueprint names them
 "$ALTUI_DEV/scripts/ue.sh" "$UPROJECT" -run=TKA_BPGen.BPGen -manifest="$H/anim/manifest.txt" \
@@ -59,7 +66,7 @@ grep -q "BPGEN manifest ok .*93_deadsk8.json" "$H/bpgen_raw.log" || { grep -iE "
 ! grep -q "LogBlueprint: Error" "$H/bpgen_raw.log" || { echo "BPGEN: blueprint errors on load"; grep "LogBlueprint: Error" "$H/bpgen_raw.log" | sort -u | head -5; exit 1; }
 "$ALTUI_DEV/scripts/edtest.sh" "$W/scripts/test_ride_kit.py" > "$H/kit_ride.log" 2>&1 || fail "kit ride test" "$H/kit_ride.log"
 grep -q "EDTEST PASS" "$H/kit_ride.log" && ! grep -q "EDTEST FAIL" "$H/kit_ride.log" || fail "kit ride test" "$H/kit_ride.log"
-grep -E "EDTEST info (ride|look|carry|sound|spot) cases" "$H/kit_ride.log" | tail -5
+grep -E "EDTEST info (ride|look|carry|sound|spot|stamp) cases" "$H/kit_ride.log" | tail -6
 
 rm -rf "$COOKED_WIN/Mod/$MOD"
 "$ALTUI_DEV/scripts/wincook.sh" -cookdir=Mod/$MOD | tee "$H/cook.log"

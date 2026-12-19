@@ -1,5 +1,6 @@
 """Generates assets/93_deadsk8.json for BPGen. Order: what the kit's stubs of the game's classes lack (augments) -> the diagnostic
-panel and the balance bar -> the board (names both) -> stage 5: the board spot (names the board) -> the save game -> the caller (names the board, the spot and the save game) -> AltUI's tables (name the
+panel and the balance bar -> the board (names both) -> stage 5: the board spot (names the board) -> the save game -> 0.2.0: the
+trick stamp's widget W_DS_Stamp -> the caller (names the board, the spot and the save game) -> AltUI's tables (name the
 caller; stage 6: AltUI_Vehicles names the board) -> loader and mod tables (a row naming a class not built yet
 cooks as null)."""
 import os, sys
@@ -11,7 +12,7 @@ sys.path.insert(0, os.path.join(altui_dev(), "assets", "gen"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))      # ds_*.py next to this file (also when loaded by tests)
 from bpdsl import datatable, write
 import modui as mu
-import ds_bp_diag, ds_bp_balance, ds_bp_board, ds_bp_spot, ds_bp_caller
+import ds_bp_diag, ds_bp_balance, ds_bp_board, ds_bp_spot, ds_bp_caller, ds_bp_stamp
 from deadsk8 import names, ui as UI
 
 BPL_STRUCT = "/Game/Mod/TKA_BlueprintLoader/BlueprintToLoad_Struct"
@@ -36,7 +37,8 @@ def altui_tables():
 
 
 def build():
-    return (ds_bp_board.augments() + [ds_bp_diag.panel(), ds_bp_balance.widget_bp(), ds_bp_board.board_bp(), ds_bp_spot.spot_bp(), ds_bp_caller.save_game(), ds_bp_caller.caller_bp()]
+    return (ds_bp_board.augments() + [ds_bp_diag.panel(), ds_bp_balance.widget_bp(), ds_bp_board.board_bp(), ds_bp_spot.spot_bp(), ds_bp_caller.save_game(),
+                                        ds_bp_stamp.widget_bp(), ds_bp_caller.caller_bp()]
             + altui_tables() + [loader_table(), mod_table()])
 
 

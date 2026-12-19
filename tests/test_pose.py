@@ -5,7 +5,7 @@ from deadsk8 import pose as P
 
 class TableTest(unittest.TestCase):
     def test_block_and_total(self):
-        self.assertEqual(P.BLOCK, 3 * 21 + 24 + 2 + 12 + 12 + 7 + 2 + 3 * 12 + 13 + 10 + 16 + 6 * P.BAL_FRAMES)
+        self.assertEqual(P.BLOCK, 3 * 21 + 24 + 2 + 12 + 12 + 7 + 2 + 3 * 12 + 13 + 10 + 16 + 6 * P.BAL_FRAMES + 13)   # + Christ (0.2.0)
         self.assertEqual(P.SHOES, 12); self.assertEqual(P.TOTAL, P.BLOCK * 12)
 
     def test_clip_starts_follow_each_other(self):

@@ -10,8 +10,8 @@ from deadsk8 import ride as R
 TYPES = {"float": "float", "bool": "bool", "int": "int", "vector": VEC}
 
 
-def speed(x, s, thr, brk, fz, dt):
-    push = x.sel(x.gt(thr, 0.5), x.sel(x.lt(s, R.CRUISE), R.PUSH_ACC, x.sel(x.lt(s, R.PUSH_TOP), R.PUSH_SLOW, 0.0)), 0.0)
+def speed(x, s, thr, brk, fz, dt, top):
+    push = x.sel(x.gt(thr, 0.5), x.sel(x.lt(s, x.fmin(R.CRUISE, top)), R.PUSH_ACC, x.sel(x.lt(s, top), R.PUSH_SLOW, 0.0)), 0.0)
     s1 = x.add(s, x.mul(x.add(x.mul(fz, -R.G), push), dt))
     return x.m("FInterpTo_Constant", Current=s1, Target="0.0", DeltaTime=dt, InterpSpeed=x.add(R.ROLL_DEC, x.mul(brk, R.BRAKE_DEC)))
 
@@ -71,6 +71,21 @@ def throw_lift(x, hit, dz, hh):
     return x.fmax(x.add(hh, R.EXIT_LIFT_CM), x.sel(hit, x.fmin(R.THROW_LIFT, x.sub(dz, hh)), R.THROW_LIFT))
 
 
+def fall_tilt_w(x, t):
+    return x.mul(x.maprc(t, R.FALL_TILT_IN[0], R.FALL_TILT_IN[1], 0.0, 1.0), x.sub(1.0, x.maprc(t, R.FALL_TILT_OUT[0], R.FALL_TILT_OUT[1], 0.0, 1.0)))
+
+
+def fall_hurt(x, kind, s):
+    hard = x.maprc(x.abs_(s), R.HARD_FALL, R.PUSH_TOP, R.FALL_HURT_MIN, R.FALL_HURT_MAX)
+    return x.sel(x.eqi(kind, 2), hard, x.sel(x.eqi(kind, 1), R.FALL_HURT_STUMBLE, 0.0))
+
+
+def rag_try(x, t, ps): return x.or_(x.ge(t, R.RAG_MAX), x.and_(x.ge(t, R.RAG_MIN), x.lt(ps, R.RAG_REST)))
+
+
+def rag_up(x, t, ps, cs): return x.or_(x.ge(t, R.RAG_MAX), x.and_(rag_try(x, t, ps), cs))
+
+
 # ---- stage 3
 def charge(x, c, held, ground, dt): return x.sel(x.and_(held, ground), x.fmin(x.add(c, dt), R.CHARGE_FULL), 0.0)
 
@@ -92,12 +107,13 @@ def _is(x, k, *kinds): return x.or_(*[x.eqi(k, kk) for kk in kinds])
 
 def trick_len(x, k):
     return x.sel(_is(x, k, R.KICKFLIP, R.HEELFLIP), R.FLIP_T, x.sel(_is(x, k, R.SHOVE_IT), R.SHOVE_T,
-                 x.sel(_is(x, k, R.GRAB), R.GRAB_IN + R.GRAB_OUT, 0.0)))
+                 x.sel(_is(x, k, R.GRAB), R.GRAB_IN + R.GRAB_OUT, x.sel(_is(x, k, R.CHRIST), R.CHRIST_IN + R.CHRIST_OUT, 0.0))))
 
 
 def trick_step(x, k, t, held, dt):
     t1 = lambda: x.add(t, dt)
-    return x.sel(x.and_(_is(x, k, R.GRAB), held, x.le(t, R.GRAB_IN)), x.fmin(t1(), R.GRAB_IN), t1())
+    christ = x.sel(x.and_(_is(x, k, R.CHRIST), held, x.le(t, R.CHRIST_IN)), x.fmin(t1(), R.CHRIST_IN), t1())
+    return x.sel(x.and_(_is(x, k, R.GRAB), held, x.le(t, R.GRAB_IN)), x.fmin(t1(), R.GRAB_IN), christ)
 
 
 def trick_done(x, k, t): return x.ge(t, trick_len(x, k))
@@ -118,12 +134,34 @@ def _ease(x, p):
 def _arc(x, p): return x.m("Sin", A=x.mul(_clamp01(x, p), "3.141592653589793"))
 
 
+def _christ_in(x, ph): return _clamp01(x, x.sub(1.0, x.abs_(x.sub(x.mul(2.0, ph), 1.0))))
+
+
+def _christ_lift(x, ph): return _ease(x, x.div(_christ_in(x, ph), R.CHRIST_GRAB))
+
+
+def _christ_out(x, ph): return _ease(x, x.div(x.sub(_christ_in(x, ph), R.CHRIST_GRAB), 1.0 - R.CHRIST_GRAB))
+
+
 def _turn(x, k, ph, pt):
     """deck_turn as three floats (roll, pitch, yaw)."""
     q = lambda: _ease(x, x.div(ph, R.CATCH))
-    roll = x.sel(_is(x, k, R.KICKFLIP), x.mul(360.0, q()), x.sel(_is(x, k, R.HEELFLIP), x.mul(-360.0, q()), 0.0))
-    yaw = x.sel(_is(x, k, R.SHOVE_IT), x.mul(R.SHOVE_YAW, q()), 0.0)
-    return roll, x.mul(R.POP_PITCH, _arc(x, x.div(pt, R.POP_T))), yaw
+    c = lambda: _is(x, k, R.CHRIST); u = lambda: _christ_out(x, ph)
+    roll = x.sel(_is(x, k, R.KICKFLIP), x.mul(360.0, q()), x.sel(_is(x, k, R.HEELFLIP), x.mul(-360.0, q()),
+                 x.sel(c(), x.mul(R.CHRIST_ROT[0], u()), 0.0)))
+    yaw = x.sel(_is(x, k, R.SHOVE_IT), x.mul(R.SHOVE_YAW, q()), x.sel(c(), x.mul(R.CHRIST_ROT[2], u()), 0.0))
+    pitch = x.add(x.sel(c(), x.mul(R.CHRIST_ROT[1], x.mul(u(), u())), 0.0), x.mul(R.POP_PITCH, _arc(x, x.div(pt, R.POP_T))))
+    return roll, pitch, yaw
+
+
+def _christ_wrist(x, ph):
+    """ride.christ_wrist: the wrist over the toe-side edge rising, then bowed ahead of her out to CHRIST_HOLD."""
+    w = R.CHRIST_WRIST; h = R.CHRIST_HOLD
+    z0 = lambda: x.add(w[2], x.mul(R.CHRIST_LIFT, _christ_lift(x, ph)))
+    u = lambda: _christ_out(x, ph)
+    return x.vec(x.add(w[0], x.mul(h[0] - w[0], u())),
+                 x.add(x.add(w[1], x.mul(h[1] - w[1], u())), x.mul(R.CHRIST_FWD, _arc(x, u()))),
+                 x.add(z0(), x.mul(x.sub(h[2], z0()), u())))
 
 
 def _lift(x, k, ph):
@@ -138,7 +176,11 @@ def deck_loc(x, k, ph, pt):
     pop = lambda: x.lt(pt, R.POP_T)
     cx, cz = x.sel(pop(), R.POP_PIVOT[0], R.FLIP_PIVOT[0]), x.sel(pop(), R.POP_PIVOT[2], R.FLIP_PIVOT[2])
     rc = x.vadd(x.vmul(x.m("GetForwardVector", InRot=rot()), cx), x.vmul(x.m("GetUpVector", InRot=rot()), cz))
-    return x.vadd(x.vsub(x.vec(cx, 0.0, cz), rc), x.vec(0.0, 0.0, _lift(x, k, ph)))
+    w = R.CHRIST_WRIST          # 0.2.0, the Christ Air: the model's wrist point on _christ_wrist
+    rw = x.vadd(x.vadd(x.vmul(x.m("GetForwardVector", InRot=rot()), w[0]), x.vmul(x.m("GetRightVector", InRot=rot()), w[1])),
+                x.vmul(x.m("GetUpVector", InRot=rot()), w[2]))
+    return x.vsel(_is(x, k, R.CHRIST), x.vsub(_christ_wrist(x, ph), rw),
+                  x.vadd(x.vsub(x.vec(cx, 0.0, cz), rc), x.vec(0.0, 0.0, _lift(x, k, ph))))
 
 
 def deck_rot(x, k, ph, pt, flipped):
@@ -326,6 +368,19 @@ def _cz(x, a, b):
 def _clampf(x, v, lo, hi): return x.m("FClamp", Value=v, Min=num(lo), Max=num(hi))
 
 
+def ap_th(x, h, last, now, dt, seen):
+    raw = x.vmul(x.vsub(now, last), x.div(1.0, x.fmax(dt, R.KINDA_SMALL_NUMBER)))
+    raw2 = x.vmul(raw, x.fmin(1.0, x.div(R.AP_TVEL_MAX, x.fmax(_vsize(x, raw), 1.0))))
+    h_now = x.add(x.brk(now)[2], x.div(x.dot(raw2, raw2), 2.0 * R.G))
+    sm = x.add(h, x.mul(x.sub(h_now, h), x.fmin(1.0, x.mul(dt, R.AP_H_RATE))))
+    return x.sel(seen, sm, x.brk(now)[2])
+
+
+def ap_ts(x, h, z, vel):
+    e = x.m("Sqrt", A=x.fmax(0.0, x.mul(2.0 * R.G, x.sub(h, z))))
+    return x.fmax(e, _vsize(x, _flat(x, vel)))
+
+
 def ap_tvel(x, vel, last, now, dt, seen):
     raw = x.vmul(x.vsub(now, last), x.div(1.0, x.fmax(dt, R.KINDA_SMALL_NUMBER)))
     raw2 = x.vmul(raw, x.fmin(1.0, x.div(R.AP_TVEL_MAX, x.fmax(_vsize(x, raw), 1.0))))
@@ -367,17 +422,17 @@ def ap_aim(x, pos, goal, tdir, ts):
     return x.vsel(x.or_(far, x.lt(ts, R.AP_STILL)), goal, x.vadd(goal, x.vmul(tdir, R.AP_LOOK)))
 
 
-def ap_steer(x, fwd, up, pos, aim):
+def ap_steer(x, fwd, up, pos, aim, m):
     f = x.normal(_flat(x, fwd)); b = x.normal(_flat(x, x.vsub(aim, pos)))
     ang = x.m("DegAtan2", Y=_cz(x, f, b), X=x.dot(f, b))
-    return x.sel(x.ge(x.brk(up)[2], R.AP_FLAT_Z), _clampf(x, x.div(ang, R.AP_STEER_FULL), -1.0, 1.0), 0.0)
+    return x.sel(x.ge(x.brk(up)[2], R.AP_FLAT_Z), x.div(x.m("FClamp", Value=x.div(ang, R.AP_STEER_FULL), Min=x.mul(m, -1.0), Max=m), m), 0.0)
 
 
-def ap_want(x, pos, goal, fwd, ts):
+def ap_want(x, pos, goal, fwd, ts, top):
     d = lambda: _flat(x, x.vsub(goal, pos))
     ahead = x.dot(d(), x.normal(_flat(x, fwd)))
     lim = x.sqrt(x.mul(2.0 * R.AP_DECEL, x.abs_(ahead)))
-    want = _clampf(x, x.add(ts, x.m("FClamp", Value=x.mul(ahead, R.AP_POS_GAIN), Min=x.mul(lim, -1.0), Max=lim)), 0.0, R.PUSH_TOP + R.AP_BAND)
+    want = _clampf(x, x.add(ts, x.m("FClamp", Value=x.mul(ahead, R.AP_POS_GAIN), Min=x.mul(lim, -1.0), Max=lim)), 0.0, x.add(top, R.AP_BAND))
     return x.sel(x.and_(x.lt(ts, R.AP_STILL), x.lt(_vsize(x, d()), R.AP_NEAR)), 0.0, want)
 
 
@@ -528,7 +583,7 @@ def corner_ok(x, i0, e0, i1, e1):
 
 BODIES = {"DS_Speed": speed, "DS_TurnRate": turn_rate, "DS_Heading": heading, "DS_Align": align, "DS_Air": air,
           "DS_VertLock": vert_lock, "DS_VertTurn": vert_turn, "DS_Along": along, "DS_IsVert": is_vert, "DS_LipN": lip_n, "DS_LandOk": land_ok, "DS_LandFwd": land_fwd,
-          "DS_CrashKind": crash_kind, "DS_CrashVel": crash_vel, "DS_ThrowLift": throw_lift,
+          "DS_CrashKind": crash_kind, "DS_CrashVel": crash_vel, "DS_ThrowLift": throw_lift, "DS_FallTiltW": fall_tilt_w, "DS_FallHurt": fall_hurt, "DS_RagTry": rag_try, "DS_RagUp": rag_up,
           "DS_Charge": charge, "DS_OllieV": ollie_v, "DS_PopVel": pop_vel, "DS_TrickKind": trick_kind, "DS_TrickLen": trick_len,
           "DS_TrickStep": trick_step, "DS_TrickDone": trick_done, "DS_TrickPhase": trick_phase, "DS_DeckRot": deck_rot, "DS_DeckLoc": deck_loc,
           "DS_Spin": spin, "DS_LandYawOk": land_yaw_ok, "DS_HardLand": hard_land, "DS_Crouch": crouch, "DS_CrouchLevel": crouch_level,
@@ -538,7 +593,7 @@ BODIES = {"DS_Speed": speed, "DS_TurnRate": turn_rate, "DS_Heading": heading, "D
           "DS_FollowAt": follow_at, "DS_EdgeFollow": edge_follow, "DS_Balance": balance, "DS_ManualKind": manual_kind,
           "DS_HoldRot": hold_rot, "DS_HoldLoc": hold_loc,
           # stage 6
-          "DS_ApTVel": ap_tvel, "DS_ApTDir": ap_tdir, "DS_ApGoal": ap_goal, "DS_ApAim": ap_aim, "DS_ApSteer": ap_steer, "DS_ApWant": ap_want,
+          "DS_ApTVel": ap_tvel, "DS_ApTH": ap_th, "DS_ApTS": ap_ts, "DS_ApTDir": ap_tdir, "DS_ApGoal": ap_goal, "DS_ApAim": ap_aim, "DS_ApSteer": ap_steer, "DS_ApWant": ap_want,
           "DS_ApThr": ap_thr, "DS_ApBrk": ap_brk, "DS_ApSee": ap_see, "DS_ApLow": ap_low, "DS_ApPop": ap_pop, "DS_ApWallSteer": ap_wall_steer,
           "DS_ApAvoid": ap_avoid, "DS_ApAvoidWant": ap_avoid_want, "DS_ApStuck": ap_stuck, "DS_ApWait": ap_wait, "DS_ApCatch": ap_catch, "DS_ApAirT": ap_air_t, "DS_ApTrick": ap_trick,
           "DS_ApGrindRoll": ap_grind_roll, "DS_ApGrindFor": ap_grind_for, "DS_ApBalSteer": ap_bal_steer, "DS_ApGlance": ap_glance,

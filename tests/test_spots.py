@@ -120,6 +120,20 @@ class GenTest(unittest.TestCase):
         self.assertNotIn('"Sync Looks"', t)
         self.assertIn('"LookFixed"', text(self.cf["Sync Looks"]))
 
+    def test_spot_without_picture_takes_an_own_one(self):
+        """Play test 2026-12-18: Dead Ollie's rack showed the built-in deck though the folder held many own pictures."""
+        f = self.cf["Dress Spot"]; t = text(f)
+        own = [n["id"] for n in f["graph"]["nodes"] if n.get("function") == "Spot Own Pic"]; self.assertEqual(len(own), 1)
+        pt = [n["id"] for n in f["graph"]["nodes"] if n.get("function") == "Pic Tex"][0]
+        self.assertIn([own[0], pt], [ch[:2] for ch in f["graph"]["exec"]])            # always just before Pic Tex
+        so = self.cf["Spot Own Pic"]; ts = text(so)
+        for k in ('"SpOwnN"', '"SpNext"', '"Own Pic"', '"Percent_IntInt"', '"FileExists"'): self.assertIn(k, ts)
+        self.assertTrue(sets(so, "SpPic")); self.assertTrue(sets(so, "SpNext"))
+        op = self.cf["Own Pic"]; self.assertTrue(op.get("pure"))
+        self.assertEqual(sorted(n["in"]["B"] for n in calls(op, "Concat_StrStr") if n["in"].get("B", "").startswith(".")), sorted(L.PIC_EXT))
+        self.assertEqual(len(calls(op, "SelectString")), len(L.PIC_EXT))
+        sc = self.cf["Scan Spots"]; self.assertTrue(sets(sc, "SpOwnN")); self.assertTrue(calls(sc, "RandomIntegerInRange"))
+
     def test_board_hangs_still_until_picked(self):
         self.assertTrue({"Racked", "LookFixed", "FromSpot"} <= vars_(self.board))
         eg = self.board["event_graph"]; t = text(eg); self.assertIn('"Racked"', t)

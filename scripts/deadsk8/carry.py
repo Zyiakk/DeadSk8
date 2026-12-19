@@ -35,6 +35,11 @@ REL_TRACE = 60.0            # cm: the dropped board is put on the ground found t
 
 # board frame (cm): her right wrist over the tail's end (the palm on the grip tape, the fingers round the end), 2 cm in from the end
 GRIP = (-(_M.HALF_L * 100.0 - 2.0), 0.0, round(_M.deck_z(-_M.HALF_L + 0.02, 0.0) * 100.0 + 5.0, 1))
+# 2026-12-19 (play test): carried, the top (tail) end hid her right forearm; Carry Tuck turns the board about its nose end so the tail
+# end moves this far along her facing, in under the forearm (the arm wedges it). Ends: the deck's middle line at its ends (board frame).
+TUCK_CM = 8.0
+NOSE_END = (round(_M.HALF_L * 100.0, 1), 0.0, round(_M.deck_z(_M.HALF_L - 0.02, 0.0) * 100.0, 1))
+TAIL_END = (-NOSE_END[0], 0.0, round(_M.deck_z(-_M.HALF_L + 0.02, 0.0) * 100.0, 1))
 LYING = ((0.0, _S.SPAWN_AHEAD, 0.0), (0.0, 0.0, 0.0))                            # (origin, rotator) of the lying board in her mesh space
 
 

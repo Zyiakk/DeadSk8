@@ -21,6 +21,9 @@ A pose is a dict of named tuples:
   elb_<s> (x, y, z)        elbow pole in the chest's frame, x towards her own side
   clav_<s> (elevation, protraction), roll_<s>, flex_<s> (hand turn and bend), curl_<s> (finger curl)
   slope_<s>                stage 4: degrees the sole tips about the board's lateral axis (+: the nose side up), flush on a tipped deck
+  thumb_<s> (curl, y, x)   0.2.0: the thumb's own curl on top of curl_<s>, and a turn of its root about its local y and x (0: as before)
+  free                     0.2.0: 0 .. 1, share of the shoe's raise taken off her body (the Christ Air: her feet off the board, the
+                           board in her hand where the board's Blueprint has it whatever she wears)
 Between keys: linear for the sweep Lean (its phase is the lean), monotone cubic for the others (no overshoot: a planted foot holds
 still). Plain Python 3.7 (Blender and the tests read it)."""
 from . import board as B, pose as P, ride as RI
@@ -52,7 +55,7 @@ STANCE = {
     "hand_l": A(13.0, 9.0), "hand_r": A(10.0, -3.0), "habs_l": (0.0, 0.0, 0.0, 0.0), "habs_r": (0.0, 0.0, 0.0, 0.0),
     "elb_l": (0.2, 1.0, 0.0), "elb_r": (0.2, 1.0, 0.0), "clav_l": (-2.0, 2.0), "clav_r": (-2.0, 0.0),
     "roll_l": 0.0, "roll_r": 0.0, "flex_l": 8.0, "flex_r": 8.0, "curl_l": 12.0, "curl_r": 14.0,
-    "slope_l": 0.0, "slope_r": 0.0,
+    "slope_l": 0.0, "slope_r": 0.0, "free": 0.0, "thumb_l": (0.0, 0.0, 0.0), "thumb_r": (0.0, 0.0, 0.0),
 }
 
 # the stand the falls end in (feet at her origin, as the game's idle): the foot at rest is the highest heel
@@ -209,6 +212,43 @@ GRAB_KEYS = [
     (12, AIR),
 ]
 
+# Christ Air (0.2.0): the knees pull up, the trunk folds and the front (left) hand takes the board at the toe-side edge between her
+# feet (frame 3, ride.CHRIST_GRAB; the board has risen ride.CHRIST_LIFT); the board goes out ahead of her knees to her left, the
+# arm stretched out level, the right arm out to the other side, the trunk upright, the legs hanging down together, toes pointed: the
+# cross (frame 6, held while the key is held); back the same way, the feet catch the board at frame 9, the air pose at 12. Her left
+# wrist follows the board through ride.christ_wrist (christ_clip); the keys give the weight and the rest of her.
+# her left hand on the board held out (from the swing on): the toe edge in the web of the hand, the fingers on the grip, the thumb
+# round the edge onto the bottom (ds_rider checks it at the held frame: christ_grip); the grab and the swing hold it the same way
+# (their hand keys found by search against the same measure: the forearm meets the board at other angles there)
+_CHRIST_GRIP = {"curl_l": 20.0, "flex_l": -40.0, "roll_l": -40.0, "thumb_l": (32.0, 56.0, -6.0)}
+CHRIST_REACH = {"pel": (-2.0, 12.0, 62.0), "prot": (18.0, 62.0, -10.0), "spine": (20.0, 34.0, -12.0), "neck": (16.0, -44.0),
+                "head": (14.0, -20.0, -3.0), "knee_l": (0.4, -1.0, 0.7), "knee_r": (0.25, -1.0, 0.7), "hand_r": (36.0, 4.0, -20.0),
+                "elb_l": (0.6, 0.4, -0.4), "clav_l": (2.0, 10.0), "habs_l": (0.0, 0.0, 0.0, 1.0),
+                "curl_l": 15.0, "flex_l": 57.0, "roll_l": 21.0, "thumb_l": (-3.0, -67.0, 2.0),      # the same grip on the flat board
+                "free": 1.0}
+CHRIST_HOLD = {"pel": (-1.0, 2.0, 82.0), "prot": (6.0, 2.0, 0.0), "spine": (4.0, 4.0, 0.0), "neck": (14.0, -6.0), "head": (14.0, -8.0, 0.0),
+               "foot_l": (7.0, 4.0, -6.0, 10.0, 35.0), "foot_r": (-7.0, 5.0, -6.0, -6.0, 35.0), "knee_l": (0.1, -1.0, 0.0),
+               "knee_r": (0.1, -1.0, 0.0), "hand_r": (44.0, 1.0, 4.0), "elb_l": (0.0, 0.4, -1.0), "elb_r": (0.0, 0.4, -1.0),
+               "clav_l": (6.0, 0.0), "clav_r": (6.0, 0.0), "habs_l": (0.0, 0.0, 0.0, 1.0), **_CHRIST_GRIP,
+               "curl_r": 10.0, "flex_r": 0.0, "free": 1.0}
+_CHRIST_UP = dict(CHRIST_REACH, pel=(-2.0, 10.0, 70.0), foot_l=(15.0, 2.0, RI.CHRIST_LIFT + 6.0, 26.0, 15.0),
+                  foot_r=(-15.0, 3.0, RI.CHRIST_LIFT + 6.0, 4.0, 15.0))
+# half way out: the legs swing down and back under her (the board passes ahead of her knees), the trunk comes up
+_CHRIST_SWING = {"pel": (-1.5, 5.0, 76.0), "prot": (8.0, 26.0, -3.0), "spine": (12.0, 16.0, -6.0), "neck": (15.0, -22.0), "head": (14.0, -12.0, -2.0),
+                 "foot_l": (8.0, 14.0, 16.0, 12.0, 30.0), "foot_r": (-10.0, 14.0, 16.0, -4.0, 30.0), "knee_l": (0.15, -1.0, 0.0),
+                 "knee_r": (0.15, -1.0, 0.0), "curl_l": 40.0, "flex_l": 70.0, "roll_l": 24.0, "thumb_l": (8.0, -37.0, 42.0)}
+CHRIST_KEYS = [
+    (0, AIR),
+    (3, CHRIST_REACH),
+    (4, _CHRIST_UP),                         # the feet come up off the board first ...
+    (5, _CHRIST_SWING),
+    (6, CHRIST_HOLD),
+    (7, dict(_CHRIST_UP, **_CHRIST_SWING)),
+    (8, _CHRIST_UP),                         # ... and are up before it comes back
+    (9, dict(CHRIST_REACH, foot_l=AIR["foot_l"], foot_r=AIR["foot_r"])),
+    (12, AIR),
+]
+
 # Landing: the knees take it (pelvis down), arms out, up to the stance. Hard landing: deeper, the trunk folds, the arms swing
 # forward to catch the balance, then slowly up.
 LAND_KEYS = [
@@ -271,7 +311,7 @@ NOSE_MANUAL.update(pel=(10.0, 5.0, PELVIS_UP - 15.0), prot=(14.0, 18.0, 0.0), fo
 BAL_POSES = {"Fifty": FIFTY, "Slide": SLIDE, "SlideNose": SLIDE_NOSE, "SlideTail": SLIDE_TAIL, "Manual": MANUAL, "NoseManual": NOSE_MANUAL}
 HOLD_OF = {v: k for k, v in P.HOLD_CLIPS.items()}
 
-AIR_CLIPS = ("Pop", "Air", "Kickflip", "Heelflip", "Shove", "Grab")     # the board moves under her (ride.deck_rot / deck_loc)
+AIR_CLIPS = ("Pop", "Air", "Kickflip", "Heelflip", "Shove", "Grab", "Christ")     # the board moves under her (ride.deck_rot / deck_loc)
 
 
 def deck_of(name, frame):
@@ -404,6 +444,7 @@ def ride_clip(name):
             "HardLand": HARD_KEYS}
     if name in once: return _frames(_keys(STANCE, once[name]), n, True)
     if name == "Air": return [dict(AIR) for _ in range(n)]
+    if name == "Christ": return christ_clip()
     if name in BAL_POSES: return _frames(_keys(STANCE, _bal_keys(BAL_POSES[name])), n, False)
     if name == "Push":
         keys = _keys(STANCE, PUSH_KEYS)
@@ -413,6 +454,23 @@ def ride_clip(name):
     if name == "Mount": return mount
     if name == "Dismount": return mount[::-1]
     raise KeyError(name)
+
+
+def rig_of(b):
+    """A point of the board's frame (ride: cm, y right, z over the ground) in A_DS_Ride's rig space (-y, z over the deck top)."""
+    return (b[0], -b[1], b[2] - B.SEAT[2] * 100.0)
+
+
+def christ_wrist(frame):
+    """Her left wrist on the Christ Air's board at a frame of the Christ clip (rig space): ride.christ_wrist at its phase."""
+    return rig_of(RI.christ_wrist(frame / float(P.clip_frames("Christ") - 1)))
+
+
+def christ_clip():
+    """The Christ clip: the body from CHRIST_KEYS, the left wrist's target on the board (christ_wrist) with the keys' weight."""
+    out = _frames(_keys(STANCE, CHRIST_KEYS), P.clip_frames("Christ"), True)
+    for f, p in enumerate(out): p["habs_l"] = christ_wrist(f) + (p["habs_l"][3],)
+    return out
 
 
 def fall_clip(name):

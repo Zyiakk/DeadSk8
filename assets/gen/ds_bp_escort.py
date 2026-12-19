@@ -31,6 +31,7 @@ dresses every board by its rider's or carrier's figure (stage 2), so a follower'
   within REPICK_NEAR up again; when Jodi rides, AltUI's Board puts her back on as before."""
 from bpdsl import G, fn, param, var, K_GS, K_SYS, E_ACTOR
 from ds_expr import X, num, VEC, E_CHAR, E_SKMC, E_ANIMI
+E_PRIM = "/Script/Engine.PrimitiveComponent"
 from bpdsl import P_CB as BD_P_CB
 from deadsk8 import carry as C
 import vehicles as vh
@@ -61,11 +62,12 @@ def f_auto_step():
     g.chain(bt + ":else", *_inputs(x, 0.0, 1.0, 0.0), blv)                         # no target (yet): it stops
     # the target, its velocity and course, the place
     tpos = lambda: v("ApTPos")
-    flat_v = lambda: x.vec(x.brk(v("FollowVel"))[0], x.brk(v("FollowVel"))[1], 0.0)
     head = [x.setv("ApTPos", x.loc(tg())),
+            # 2026-12-18: her energy as a height (DS_ApTH) before FollowLast moves on; the speed wanted rides up as high as she does
+            x.setv("ApTH", _k(x, "DS_ApTH", H=v("ApTH"), Last=v("FollowLast"), Now=tpos(), DT=dt, Seen=v("FollowSeen"))),
             x.setv("FollowVel", _k(x, "DS_ApTVel", Vel=v("FollowVel"), Last=v("FollowLast"), Now=tpos(), DT=dt, Seen=v("FollowSeen"))),
             x.setv("FollowLast", tpos()), x.setv("FollowSeen", True),
-            x.setv("ApTS", x.m("VSize", A=flat_v())),
+            x.setv("ApTS", _k(x, "DS_ApTS", H=v("ApTH"), Z=_z(x, x.loc(v("Rider"))), Vel=v("FollowVel"))),
             # stage 7: the course kept through a brief slow moment, the held course (the place's side) through a halfpipe's reversals
             x.setv("ApSlowT", _k(x, "DS_ApSlowT", T=v("ApSlowT"), Vel=v("FollowVel"), DT=dt)),
             x.setv("ApTDir", _k(x, "DS_ApCourse", Prev=v("ApTDir"), Vel=v("FollowVel"),
@@ -112,8 +114,8 @@ def f_auto_step():
     # on the ground: aim, steer, speed; the line ahead
     ground = [x.setv("ApHop", False), x.setv("ApAir", False), x.setv("ApGrind", False), x.setv("AvoidT", x.sub(v("AvoidT"), dt)),
               x.setv("ApSteer", _k(x, "DS_ApSteer", Fwd=v("Fwd"), Up=v("Up"), Pos=x.loc(),
-                                   Aim=_k(x, "DS_ApAim", Pos=x.loc(), Goal=v("ApGoal"), TDir=v("ApTDir"), TSpeed=v("ApTS")))),
-              x.setv("ApWant", _k(x, "DS_ApWant", Pos=x.loc(), Goal=v("ApGoal"), Fwd=v("Fwd"), TSpeed=v("ApTS")))]
+                                   Aim=_k(x, "DS_ApAim", Pos=x.loc(), Goal=v("ApGoal"), TDir=v("ApTDir"), TSpeed=v("ApTS")), M=v("TurnMul"))),
+              x.setv("ApWant", _k(x, "DS_ApWant", Pos=x.loc(), Goal=v("ApGoal"), Fwd=v("Fwd"), TSpeed=v("ApTS"), Top=v("TopSpeed")))]
     start = lambda: x.vadd(x.loc(), x.vmul(v("Up"), B.CENTER_Z * 100.0))
     ts_, oks, hs = x.trace(start(), x.vadd(start(), x.vmul(v("Along"), _k(x, "DS_ApSee", Speed=v("Speed")))), ignore=ign()); hbs = x.hit(hs)
     imp, nrm = "@%s.ImpactPoint" % hbs, "@%s.ImpactNormal" % hbs
@@ -195,7 +197,10 @@ def _lying(x, who):
     """The game's Is Ragdoll ? of a valid character, or no health left (2026-12-15); a pure cast to Character_Base first (the pin is a
     Character)."""
     c = x.nid("cb"); x.g.cast(c, BD_P_CB, who, pure=True); cb = "@%s.AsCharacter Base" % c
-    return x.or_(x.call(BD_P_CB, "Is Ragdoll ?", out="yes", self=cb), x.le(x.var("Health", cls=BD_P_CB, obj=cb), 0.0))
+    # 2026-12-19 (play test video: a follower lay on her back and was dragged along by her board): also her body in physics (pelvis
+    # simulated) without the game's ragdoll state (AltUI's ragdolls, a hit)
+    sim = x.call(E_PRIM, "IsSimulatingPhysics", self=x.var("Mesh", cls=E_CHAR, obj=who), BoneName="pelvis")
+    return x.or_(x.call(BD_P_CB, "Is Ragdoll ?", out="yes", self=cb), x.le(x.var("Health", cls=BD_P_CB, obj=cb), 0.0), sim)
 
 
 def f_pilot_check():
@@ -205,8 +210,11 @@ def f_pilot_check():
     bv = x.br(x.call(K_SYS, "IsValid", Object=who()))
     anim = x.call(E_SKMC, "GetAnimInstance", self=x.var("Mesh", cls=E_CHAR, obj=who()))
     busy = x.and_(x.not_(v("Mounted")), x.eqi(v("CarryPh"), 0), x.call(E_ANIMI, "IsAnyMontagePlaying", self=anim))
+    # 2026-12-19: riding, the game's knock-down (Female_KnockDown, a hit ...) is the active montage on her, not our pose: she is down too
+    act = x.call(E_ANIMI, "GetCurrentActiveMontage", self=anim)
+    knocked = x.and_(v("Mounted"), x.call(K_SYS, "IsValid", Object=act), x.not_(x.m("EqualEqual_ObjectObject", A=act, B=v("Pose"))))
     g.chain("entry", bv)
-    g.chain(bv + ":then", x.setv("PilotLying", _lying(x, who())), x.setv("PilotBusy", x.or_(v("PilotLying"), busy)))
+    g.chain(bv + ":then", x.setv("PilotLying", x.or_(_lying(x, who()), knocked)), x.setv("PilotBusy", x.or_(v("PilotLying"), busy)))
     g.chain(bv + ":else", x.setv("PilotLying", False), x.setv("PilotBusy", False))
     return fn("Pilot Check", graph=g)
 
@@ -314,7 +322,7 @@ def variables():
     b = lambda n: var(n, "bool")
     return [b("Escort"), var("Pilot", "object:" + E_CHAR), var("EscState", "int", default=str(vh.ST_ARRIVING)), b("EscStop"), b("EscOk"),
             var("FollowTarget", "object:" + E_ACTOR), var("FollowOffset", VEC), var("FollowVel", VEC), var("FollowLast", VEC), b("FollowSeen"),
-            var("ApTPos", VEC), var("ApTDir", VEC), f("ApTS"), var("ApGoal", VEC), f("ApDist"), f("ApLast"), b("ApLastOk"), f("StuckT"), f("WaitT"), f("AvoidT"),
+            var("ApTPos", VEC), var("ApTDir", VEC), f("ApTS"), f("ApTH"), var("ApGoal", VEC), f("ApDist"), f("ApLast"), b("ApLastOk"), f("StuckT"), f("WaitT"), f("AvoidT"),
             f("AvoidSide", "1.0"), f("EdgeT"), f("GrindFor"), b("ApGrind"), b("ApAir"), b("ApHop"), f("ApDH"), f("ApTop"), f("ApSteer"),
             f("ApWant"), b("CatchOk"), var("ApPops", "int", default="0"), var("Catches", "int", default="0"), var("RawCrash", "int", default="0"),
             var("Glances", "int", default="0"), var("Remounts", "int", default="0"),

@@ -7,7 +7,7 @@ W = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(W, "scripts"), os.path.join(W, "assets", "gen")]
 from deadsk8.paths import altui_dev
 sys.path.insert(0, os.path.join(altui_dev(), "assets", "gen"))
-from deadsk8 import ride as R, pose as P, carry as C, sound as SN
+from deadsk8 import ride as R, pose as P, carry as C, sound as SN, stamp as SM
 
 
 def _f(v): return float(v)
@@ -39,7 +39,7 @@ NODES = {
     "Add_IntInt": lambda A, B: A + B, "Subtract_IntInt": lambda A, B: A - B, "Multiply_IntInt": lambda A, B: A * B,
     "Divide_IntInt": _cint, "Percent_IntInt": lambda A, B: int(math.fmod(A, B)) if B else 0,
     "EqualEqual_IntInt": lambda A, B: A == B, "NotEqual_IntInt": lambda A, B: A != B, "Less_IntInt": lambda A, B: A < B,
-    "Greater_IntInt": lambda A, B: A > B, "GreaterEqual_IntInt": lambda A, B: A >= B, "NotEqual_BoolBool": lambda A, B: A != B,
+    "Greater_IntInt": lambda A, B: A > B, "LessEqual_IntInt": lambda A, B: A <= B, "GreaterEqual_IntInt": lambda A, B: A >= B, "NotEqual_BoolBool": lambda A, B: A != B,
     "Clamp": lambda Value, Min, Max: min(max(Value, Min), Max), "FFloor": lambda A: int(math.floor(A)),
     "Conv_IntToFloat": lambda InInt: float(InInt), "Conv_BoolToInt": lambda InBool: int(InBool),
     "BooleanAND": lambda A, B: A and B, "BooleanOR": lambda A, B: A or B, "Not_PreBool": lambda A: not A,
@@ -121,6 +121,16 @@ class MirrorTest(unittest.TestCase):
         for fn, args, want in SN.kit_cases():
             got = evaluate(fs[fn], args)
             if not same(got, want, fn): bad.append("%s%r -> %r, want %r" % (fn, args, got, want))
+        self.assertEqual(bad[:10], [], "%d deviations" % len(bad))
+
+    def test_stamp_cases_offline(self):
+        import ds_bp_stamp as TB
+        fs = {f["name"]: f for f in TB.functions("board") + TB.functions("caller")}
+        self.assertEqual(sorted(fs), sorted(SM.BP_FUNCS))
+        bad = []
+        for fn, args, want in SM.kit_cases():
+            got = evaluate(fs[fn], args)
+            if not same(got, want, fn) or (isinstance(want, int) and got != want): bad.append("%s%r -> %r, want %r" % (fn, args, got, want))
         self.assertEqual(bad[:10], [], "%d deviations" % len(bad))
 
 

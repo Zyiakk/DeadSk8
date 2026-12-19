@@ -1,7 +1,8 @@
 """Vehicle spots of maps (schema v1, shared by vehicle mods; for map makers see the README): a map places engine TargetPoints tagged
 VehicleSpot.DeadSk8 plus Key=Value options; the caller reads them at level start (Scan Spots) and lays down or hangs up a board at each.
 Options for DeadSk8: Pose=Ground|Parked|Rack (Parked and unknown = Ground), Color=#RRGGBB (the grip, sRGB), Deck=<n> (Deck_<n> with the
-first of look.PIC_EXT that exists) or a file name in the pictures' folder (without an extension the three are tried). Every key and
+first of look.PIC_EXT that exists) or a file name in the pictures' folder (without an extension the three are tried).
+No Deck, or its file is missing: the player's own pictures in turn (BP_DS_Caller Spot Own Pic), the built-in one only without any. Every key and
 value is case-insensitive: the cooked game hands an FName back in the first spelling registered.
 Plain Python; the pure functions are mirrored as DS_Tag* / DS_Spot* on BP_DS_Caller (assets/gen/ds_bp_vspot.py) and checked in the kit
 with kit_cases()."""

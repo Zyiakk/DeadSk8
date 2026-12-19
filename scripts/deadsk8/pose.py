@@ -29,9 +29,10 @@ CLIPS = [("Lean", 21, "sweep"), ("LeanMid", 21, "sweep"), ("LeanLow", 21, "sweep
          ("Kickflip", _n(_R.FLIP_T), "once"), ("Heelflip", _n(_R.FLIP_T), "once"), ("Shove", _n(_R.SHOVE_T), "once"),
          ("Grab", _n(_R.GRAB_IN + _R.GRAB_OUT), "once"), ("Land", _n(LAND_T), "once"), ("HardLand", _n(HARD_T), "once"),
          ("Fifty", BAL_FRAMES, "sweep"), ("Slide", BAL_FRAMES, "sweep"), ("SlideNose", BAL_FRAMES, "sweep"), ("SlideTail", BAL_FRAMES, "sweep"),
-         ("Manual", BAL_FRAMES, "sweep"), ("NoseManual", BAL_FRAMES, "sweep")]
+         ("Manual", BAL_FRAMES, "sweep"), ("NoseManual", BAL_FRAMES, "sweep"),
+         ("Christ", _n(_R.CHRIST_IN + _R.CHRIST_OUT), "once")]      # 0.2.0: the Christ Air (held at its middle frame like the grab)
 LEAN_CLIPS = ("Lean", "LeanMid", "LeanLow")          # one after the other: crouch level i starts at clip_start("Lean") + i * 21
-TRICK_CLIPS = {_R.KICKFLIP: "Kickflip", _R.HEELFLIP: "Heelflip", _R.SHOVE_IT: "Shove", _R.GRAB: "Grab"}
+TRICK_CLIPS = {_R.KICKFLIP: "Kickflip", _R.HEELFLIP: "Heelflip", _R.SHOVE_IT: "Shove", _R.GRAB: "Grab", _R.CHRIST: "Christ"}
 # stage 4: the clip of a grind (kind, held pose of the model) or a manual (held pose); phase = bal_phase(balance)
 HOLD_CLIPS = {_R.HOLD_MANUAL: "Manual", _R.HOLD_NOSE: "NoseManual", _R.HOLD_SLIDE_NOSE: "SlideNose", _R.HOLD_SLIDE_TAIL: "SlideTail"}
 GRIND_CLIPS = {_R.FIFTY: "Fifty", _R.SLIDE: "Slide"}       # a boardslide with a held (tipped) pose takes HOLD_CLIPS

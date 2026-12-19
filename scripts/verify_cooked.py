@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What VERIFY OK does not see: the pak holds exactly our assets (no kit stand-ins), the loader row names BP_DS_Caller_C (a class
 not built before the table cooks as null without an error), the mod table uses the game's DLC_Struct, the caller imports the board,
-the board imports the panel, the balance bar (stage 4), the mesh and the rider's animations (stage 5: six; the spot imports the board) (stage 3: the trick, deck pose and game input functions); stage 2: the caller imports the save game, the built-in deck
+the board imports the panel, the balance bar (stage 4), (0.2.0) the caller imports W_DS_Stamp and the stamp's textures, the mesh and the rider's animations (stage 5: six; the spot imports the board) (stage 3: the trick, deck pose and game input functions); stage 2: the caller imports the save game, the built-in deck
 picture and AltUI's two interfaces (by path; AltUI's assets are never in the pak: the file list is exactly ours); the cooked classes still carry the functions and calls the generators wrote (a missing
 one means BPGen dropped a node) and nothing of a gamepad or a possess.
 Usage: verify_cooked.py <DeadSk8.pak> (needs ALTUI_DEV)"""
@@ -9,7 +9,7 @@ import os, subprocess, sys, tempfile
 S = os.path.join(os.environ["ALTUI_DEV"], "scripts"); sys.path.insert(0, S)
 from uasset_props import read_summary, dump
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from deadsk8 import names as N, ride as R, pose as P, look as L, carry as C, sound as SN, spots as SPT
+from deadsk8 import names as N, ride as R, pose as P, look as L, carry as C, sound as SN, spots as SPT, stamp as SM
 
 FILES = {a.rsplit("/", 1)[-1] for a in N.pak_assets()}
 STUBS = {"BlueprintToLoad_Struct", "BlueprintLoader", "DLC_Struct", "Jodi", "TKA_Controller", "Character_Player_Base"}
@@ -44,8 +44,19 @@ BOARD_NAMES = {"Mount", "Unseat", "Vanish", "Start Mount", "Step Off", "Throw Of
                "Sound Step", "Play Cue", "SpawnSoundAttached", "SetVolumeMultiplier", "SetPitchMultiplier", "FadeIn", "IsPlaying",
                "SoundVol", "EscLine", "ApHDir", "ApRevT", "ApSlowT",
                # vehicle spots (2026-12-15)
-               "Racked", "LookFixed", "FromSpot"} \
-    | set(SN.BP_FUNCS) | set(R.BP_FUNCS) | set(P.BP_FUNCS) | (set(C.BP_FUNCS) - set(C.CALLER_FUNCS))
+               "Racked", "LookFixed", "FromSpot",
+               # 0.2.0 tasks 5 + 6: Falls hurt Jodi, Damage tears clothes, Ragdoll on hard falls
+               "Hold Input", "Fall Hurt", "Start Ragdoll", "Rag Tick", "Rag Get Up", "Rag Done", "Rag Off", "Got Hurt", "Health Max",
+               "Allow Scars", "ScarsWas", "Change Ragdoll State", "SetAllPhysicsLinearVelocity", "Update Actor Location for Ragdoll",
+               "Get Section for Getup Montage", "Can I Stand", "Change Nomontage Time", "PlaySlotAnimationAsDynamicMontage", "GetPhysicsLinearVelocity", "LoadAsset_Blocking",
+               "RagPh", "RagSec", "RagInputOff",
+               # 0.2.0 task 7b: the trick stamp's counting (read by the caller: StampWords, StampSeq)
+               "Stamp It", "StampMask", "StampSpin", "StampPitch", "StampOk", "StampWords", "StampSeq",
+               # 2026-12-18: the board camera (Helm, Mount)
+               "CamZoom", "CamFollowOn", "TargetArmLength", "FInterpTo",
+               # 2026-12-18: Hide the crosshair while riding
+               "HideDotOn", "Hold Game Dot", "Free Game Dot", "Image_crosshair_point", "DotOpacity", "ApTH", "Carry Tuck", "SetAllUseCCD", "Put Clear", "Fall Tilt Tick", "FallRel0", "K2_TeleportTo", "IsSimulatingPhysics", "GetCurrentActiveMontage"} \
+    | set(SM.BOARD_FUNCS) | set(SN.BP_FUNCS) | set(R.BP_FUNCS) | set(P.BP_FUNCS) | (set(C.BP_FUNCS) - set(C.CALLER_FUNCS))
 CALLER_NAMES = {"DiagAllowed", "FileExists", "Poll Keys", "Call Board", "Fresh", "IsInputKeyDown", "LineTraceSingle", "GetActorForwardVector", "K2_GetActorRotation",
                 "Vector_Distance2D", "Find Lying", "Drop Board", "Load Settings", "Save Settings", "Save Soon", "Save Now", "Look Changed",
                 "Pic Tex", "Ensure Folder", "Dress", "Sync Looks", "GetAllActorsOfClass", "FileExists", "ImportFileAsTexture2D",
@@ -57,9 +68,18 @@ CALLER_NAMES = {"DiagAllowed", "FileExists", "Poll Keys", "Call Board", "Fresh",
                 # stage 7
                 "SoundVol", "Escort Line", "EscLine",
                 # vehicle spots (2026-12-15)
-                "Scan Spots", "Spot Board", "Dress Spot", "GetAllActorsWithTag", "Conv_NameToString", "Conv_VectorToLinearColor", "SpPose",
-                "SpGrip", "SpDeck", "SpotBoards", SPT.SPOT_TAG} \
-    | set(L.BP_FUNCS) | set(C.CALLER_FUNCS) | set(SPT.BP_FUNCS)
+                "Scan Spots", "Spot Board", "Dress Spot", "Spot Own Pic", "SpOwnN", "GetAllActorsWithTag", "Conv_NameToString", "Conv_VectorToLinearColor", "SpPose",
+                "SpGrip", "SpDeck", "SpotBoards", SPT.SPOT_TAG,
+                # 0.2.0 task 6 fix: Jodi Free reads the board's ragdoll phase
+                "RagPh",
+                # 0.2.0 task 7b: the trick stamp (its settings, the board's count, the widget's functions, the viewport)
+                "Stamp Check", "Stamp Start", "Stamp Tick", "Stamp Tex", "StampOn", "StampColor", "StampSize", "StampTop", "StampSeq",
+                "StampWords", "Put", "Hide", "GetViewportSize", "GetViewportScale", "Blueprint_GetSizeX",
+                # 2026-12-18: the board camera's wheel zoom and the follow toggle
+                "Cam Zoom", "Escort Turn", "CamZoom", "CamFollowOn", "GetInputAnalogKeyState", "bShowMouseCursor"} \
+    | set(L.BP_FUNCS) | set(C.CALLER_FUNCS) | set(SPT.BP_FUNCS) | set(SM.CALLER_FUNCS)
+STAMP_NAMES = {"Put", "Hide", "GetChildAt", "SlotAsCanvasSlot", "SetPosition", "SetSize", "SetBrushFromTexture", "SetColorAndOpacity",
+               "SetRenderOpacity", "SetVisibility"} | {"S%d" % k for k in range(SM.SLOTS)}
 SPOT_NAMES = {"LineTraceSingle", "SetLifeSpan", "Board", "ArrowComponent"}
 ALTUI_IMPORTS = {"/Game/Mod/AltUI/BPI_AltUIMod", "/Game/Mod/AltUI/BPI_AltUIModFigure"}
 BOARD_ALTUI = {"/Game/Mod/AltUI/BPI_AltUIVehicle"}        # stage 6: the board implements it (never in our pak)
@@ -87,11 +107,11 @@ with tempfile.TemporaryDirectory() as d:
         mt = dump(p("TKA_Mod_Table"))["TKA_Mod_Table"]
         if "/Game/Project/Tables/DLC_Struct" not in imp_names(p("TKA_Mod_Table")) or N.MOD not in mt.get("rows", {}): errs.append("mod table %s" % mt)
         ci, bi, si = imp_names(p("BP_DS_Caller")), imp_names(p("BP_DS_Board")), imp_names(p("BP_DS_BoardSpot"))
-        for want, have, who in ((N.BOARD, ci, "caller"), (N.SPOT, ci, "caller"), (N.BOARD, si, "spot"), (N.SG, ci, "caller"), (N.TEX_DECK_DEFAULT, ci, "caller"), (N.DIAG, bi, "board"), (N.BALANCE, bi, "board"),
+        for want, have, who in ((N.STAMP, ci, "caller"),) + tuple((t, ci, "caller") for t in N.STAMP_TEX) + ((N.BOARD, ci, "caller"), (N.SPOT, ci, "caller"), (N.BOARD, si, "spot"), (N.SG, ci, "caller"), (N.TEX_DECK_DEFAULT, ci, "caller"), (N.DIAG, bi, "board"), (N.BALANCE, bi, "board"),
                                 (N.MESH_BOARD, bi, "board")) + tuple((a, bi, "board") for a in N.ANIMS) + tuple((a, ci, "caller") for a in ALTUI_IMPORTS) \
                                 + tuple((a, bi, "board") for a in BOARD_ALTUI) + tuple((SN.path(s.name), bi, "board") for s in SN.SOUNDS):
             if want not in have: errs.append("%s does not import %s" % (who, want))
-        for asset, want in (("BP_DS_Board", BOARD_NAMES), ("BP_DS_Caller", CALLER_NAMES), ("BP_DS_BoardSpot", SPOT_NAMES)):
+        for asset, want in (("BP_DS_Board", BOARD_NAMES), ("BP_DS_Caller", CALLER_NAMES), ("BP_DS_BoardSpot", SPOT_NAMES), ("W_DS_Stamp", STAMP_NAMES)):
             have = names_of(p(asset))
             if want - have: errs.append("%s lacks %s" % (asset, sorted(want - have)))
             bad = [n for n in have for f in FORBIDDEN if f in n]
