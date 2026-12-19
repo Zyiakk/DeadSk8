@@ -11,7 +11,8 @@ _TEMPS = {}
 TEMP_PREFIXES = ("call_func_", "k2_node_", "temp_")   # pure calls' return values; casts' outputs (K2Node_DynamicCast_AsX, _bSuccess); macros' locals (ForLoop: Temp_int_Variable)
 _DUMMY = {"FloatProperty": 0.0, "BoolProperty": False, "IntProperty": 0, "StrProperty": "", "NameProperty": "None",
           "Vector": unreal.Vector(0, 0, 0), "Vector2D": unreal.Vector2D(0, 0), "Rotator": unreal.Rotator(0, 0, 0), "LinearColor": unreal.LinearColor(0, 0, 0, 0),
-          "ObjectProperty": None, "ClassProperty": None, "ArrayProperty": []}     # ArrayProperty: a make-array node's temporary (traces' ActorsToIgnore)
+          "ObjectProperty": None, "ClassProperty": None, "ArrayProperty": [],
+          "TextProperty": unreal.Text("")}     # 0.2.0: Key_GetDisplayName (Help Texts) returns a Text     # ArrayProperty: a make-array node's temporary (traces' ActorsToIgnore)
 
 
 def call_pure(obj, fn, args):

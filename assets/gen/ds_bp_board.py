@@ -32,11 +32,12 @@ or manual); in the air Air Grind before the landing line. Deck Pose holds the mo
 boardslides on an edge with a top; Clip Step shows the balance clips; Balance Hud keeps W_DS_Balance on screen for the player."""
 from bpdsl import G, blueprint, component, fn, param, var, K_GS, K_SYS, K_STR, K_WBL, E_ACTOR, E_USERWIDGET, E_WIDGET, P_JODI, P_PC
 from ds_expr import X, num, VEC, ROT, E, E_CHAR, E_CMC, E_MOVE, E_PAWN, E_PC, E_SCENECOMP, E_SPRINGARM, E_CTRL
-from bpdsl import P_CPB, P_CB
+from bpdsl import P_CPB, P_CB, P_GS2, P_HUD, E_IMAGE
 from ds_expr import E_SKMC, E_ANIMI, E_PRIM
-import ds_bp_ride, ds_bp_pose, ds_bp_carry, ds_bp_escort, ds_bp_sound
+import math
+import ds_bp_ride, ds_bp_pose, ds_bp_carry, ds_bp_escort, ds_bp_sound, ds_bp_stamp
 import vehicles as vh
-from deadsk8 import names, board as B, settings as ST, ride as R, pose as P, carry as C, sound as SN
+from deadsk8 import names, board as B, settings as ST, ride as R, pose as P, carry as C, sound as SN, ui as UI, stamp as SM
 
 CMD_NONE, CMD_MOUNT, CMD_LEAVE, CMD_GONE = 0, 1, 2, 3
 CMD_PICK, CMD_DROP, CMD_STOW, CMD_LEAVE_PICK = 4, 5, 6, 7     # stage 5: pick up (Carrier set), drop and jump on, stow, get off and pick up
@@ -61,6 +62,23 @@ FALL_BLEND = (0.15, 0.25)         # s blend in / out of a fall animation
 CPB_CAST = "AsCharacter Player Base"
 HARD_OVER = "Hard Fall Over"      # custom event the hard-fall timer calls
 NOCOL = '(CollisionEnabled=NoCollision,CollisionProfileName="NoCollision")'
+# 0.2.0 Falls hurt Jodi / Ragdoll on hard falls (TKAInfo internal design notes)
+CB_CAST = "AsCharacter Base"
+GS_CAST = "AsTKA Game State"      # the cast's output pin as the engine names it (EvilHoney's eh_bp_ship.py)
+# 2026-12-18 (play test: the zombie get-up looked like a zombie and took 5.5 s): Jodi's own knock-down montage, whose sections end
+# with her own get-up; played from the last still lying frame. Section "Back" (Female_Fall_B, montage 3.1667 .. 6.7667 s; she lies on
+# her back from 0.5 s, still until 2.1 s) for the game's "Default" (pelvis roll >= 0, face up); "Front" (Female_Fall_F, 0 .. 3.1667 s;
+# on her belly, still until 1.0 s) for "Second" (face down). The root does not move in these parts (measured 2026-12-18).
+GETUP_MONTAGE = "/Game/Project/Character/Jodi/Montages/Female_KnockDown.Female_KnockDown"
+GETUP_BACK = ("Back", 3.1667 + 2.1, 6.7667)       # section, start in the montage (s), its end
+GETUP_FRONT = ("Front", 1.0, 3.1667)
+# 2026-12-19: the montage's sections are these two sequences (Back = Female_Fall_B: face DOWN, Front = Female_Fall_F: on her back);
+# played directly as a dynamic montage with no blend in from the still lying frame. Play Montage blended in from the riding pose
+# for a moment: her legs looked twisted (screenshot 2026-12-19). (sequence, start s, end s)
+GETUP_SEQ_BACK = ("/Game/Project/Character/Jodi/Animations/Female_Fall_B.Female_Fall_B", 2.1, 3.6)
+GETUP_SEQ_FRONT = ("/Game/Project/Character/Jodi/Animations/Female_Fall_F.Female_Fall_F", 1.0, 3.1667)
+GETUP_BLEND_OUT = 0.25
+RAG_NONE, RAG_LYING, RAG_GETUP = 0, 1, 2      # RagPh
 
 
 def _loc(v): return "(X=%r,Y=%r,Z=%r)" % B.cm(v)
@@ -80,10 +98,19 @@ def _seat_tf(x, who):
 def _heading_yaw(x): return x.yaw_of(x.m("Conv_VectorToRotator", InVec=x.var("Fwd")))
 
 
+def _arm_target(x):
+    """2026-12-18: the arm length the camera wants: ARM_LEN in cm times CamZoom (the mouse wheel, set by the caller)."""
+    return x.mul(B.ARM_LEN * 100.0, x.var("CamZoom"))
+
+
+def _arm_len(x, v): return x.setv("TargetArmLength", v, cls=E_SPRINGARM, obj=x.var("Arm"))
+
+
 def f_mount():
     g = G(); x = X(g, "mt"); who = lambda: x.var("Rider")
     bv = x.br(x.call(K_SYS, "IsValid", Object=who()))
     steps = [
+        x.do_self("Fall Tilt Off"),                                     # 2026-12-19: her mesh upright before the seat reads it
         x.do(E_MOVE, "StopMovementImmediately", self=_cmc(x, who())), x.do(E_CMC, "DisableMovement", self=_cmc(x, who())),   # MOVE_None
         x.setv("SavedYaw", x.var("bUseControllerRotationYaw", cls=E_PAWN, obj=who())),
         x.setv("bUseControllerRotationYaw", "false", cls=E_PAWN, obj=who()),
@@ -99,6 +126,7 @@ def f_mount():
         x.do(E_CTRL, "SetControlRotation", self=_pc(x), NewRotation=x.m("MakeRotator", Roll="0.0", Pitch=num(ST.CAM_PITCH0), Yaw=_heading_yaw(x))),
         x.do(E_PC, "SetViewTargetWithBlend", self=_pc(x), NewViewTarget=x.me(), BlendTime="0.4", BlendFunc="VTBlend_EaseInOut", BlendExp="2.0",
              bLockOutgoing="false"),
+        _arm_len(x, _arm_target(x)),                                                             # 2026-12-18: the saved zoom at once
     ]
     done = x.setv("Mounted", True)
     bp = x.br(x.not_(x.var("Escort")))
@@ -115,8 +143,8 @@ def f_unseat():
     steps = [
         x.do_self("Drop Pose"), x.do_self("Bal Off"),
         x.do(E_ACTOR, "K2_DetachFromActor", self=who(), LocationRule="KeepWorld", RotationRule="KeepWorld", ScaleRule="KeepWorld"),
-        x.do(E_ACTOR, "K2_SetActorLocationAndRotation", self=who(), NewLocation=spot, NewRotation=x.rot(_heading_yaw(x)), bSweep="false", bTeleport="true"),
         x.do(E_ACTOR, "SetActorEnableCollision", self=who(), bNewActorEnableCollision="true"),
+        x.do_self("Put Clear", Who=who(), Loc=spot, Rot=x.rot(_heading_yaw(x))),
         x.setv("bUseControllerRotationYaw", x.var("SavedYaw"), cls=E_PAWN, obj=who()),
         x.do(E_CMC, "SetMovementMode", self=_cmc(x, who()), NewMovementMode="MOVE_Falling", NewCustomMode="0"),
     ]
@@ -127,12 +155,26 @@ def f_unseat():
         # against a ramp or a wall, pulled the view into her body while she was thrown off (ds-test-1 video)
         x.do(E_PC, "SetViewTargetWithBlend", self=_pc(x), NewViewTarget=who(), BlendTime="0.4", BlendFunc="VTBlend_EaseInOut", BlendExp="2.0",
              bLockOutgoing="true"),
+        x.do_self("Free Game Dot"),                # 2026-12-18: the game's crosshair back (Hide the crosshair while riding)
     ]
     tail = [x.setv("Mounted", False), x.setv("Phase", PH_IDLE), x.setv("Resting", False)]
     bp = x.br(x.not_(x.var("Escort")))
     g.chain("entry", bv); g.chain(bv + ":then", *steps, bp); g.chain(bp + ":then", *player, tail[0]); g.chain(bp + ":else", tail[0])
     g.chain(*tail)
     return fn("Unseat", graph=g)
+
+
+def f_put_clear():
+    """2026-12-19 (play test: thrown off on a ramp she and the ramp flickered, the camera saw through it, until she stood up and walked
+    out): the rider set down with the engine's TeleportTo, which moves her capsule out of whatever it would overlap (a ramp's face, a
+    wall the board ran into); only where it finds no free place nearby the plain set as before (no sweep)."""
+    g = G(); x = X(g, "pc")
+    tp = x.do(E_ACTOR, "K2_TeleportTo", self="@entry.Who", DestLocation="@entry.Loc", DestRotation="@entry.Rot")
+    b = x.br("@%s.ReturnValue" % tp)
+    g.chain("entry", tp, b)
+    g.chain(b + ":else", x.do(E_ACTOR, "K2_SetActorLocationAndRotation", self="@entry.Who", NewLocation="@entry.Loc", NewRotation="@entry.Rot",
+                              bSweep="false", bTeleport="true"))
+    return fn("Put Clear", [param("Who", "object:" + E_ACTOR), param("Loc", VEC), param("Rot", ROT)], graph=g)
 
 
 def f_vanish():
@@ -234,9 +276,9 @@ def f_throw_off():
     yaw = x.sel(x.ge(x.m("VSize", A=flat()), 1.0), x.yaw_of(x.m("Conv_VectorToRotator", InVec=flat())), _heading_yaw(x))
     steps = [ds_bp_sound.cue(x, "Crash", SN.CRASH_GAIN),                       # stage 7: the board clatters away
              x.setv("LaunchV", _k(x, "DS_CrashVel", Vel=v("CrashV"))), x.setv("LastCrash", "@entry.Kind"), tr, x.do_self("Unseat"),
-             x.do(E_ACTOR, "K2_SetActorLocationAndRotation", self=who(), NewLocation=x.up(x.loc(), lift), NewRotation=x.rot(yaw),
-                  bSweep="false", bTeleport="true"),
+             x.do_self("Put Clear", Who=who(), Loc=x.up(x.loc(), lift), Rot=x.rot(yaw)),
              x.do(E_CHAR, "LaunchCharacter", self=who(), LaunchVelocity=v("LaunchV"), bXYOverride="true", bZOverride="true"),
+             x.do_self("Fall Hurt", Kind="@entry.Kind"),                       # 0.2.0: placed and launched, then hurt (Falls hurt Jodi)
              x.do_self("Play Fall", Kind="@entry.Kind"), x.do_self("Reset Tricks")]
     g.chain("entry", bv); g.chain(bv + ":then", *steps)
     return fn("Throw Off", [param("Kind", "int")], graph=g)
@@ -302,8 +344,8 @@ def _set_clip_at(x, idx, start, frames, phase):
 
 def _by_trick(x, kind, of):
     """of(clip name) for the clip of a trick kind (pose.TRICK_CLIPS), as nested int selects."""
-    acc = of(P.TRICK_CLIPS[R.GRAB])
-    for k in (R.SHOVE_IT, R.HEELFLIP, R.KICKFLIP): acc = x.seli(x.eqi(kind, k), of(P.TRICK_CLIPS[k]), acc)
+    acc = of(P.TRICK_CLIPS[R.CHRIST])
+    for k in (R.GRAB, R.SHOVE_IT, R.HEELFLIP, R.KICKFLIP): acc = x.seli(x.eqi(kind, k), of(P.TRICK_CLIPS[k]), acc)
     return acc
 
 
@@ -384,18 +426,24 @@ def f_rider_tick():
     bc = x.br(x.gti(v("Crash"), 0)); bon = x.br(v("Mounted"))
     # stage 6: a follower's board (Escort) runs its autopilot instead of the keys and never throws its rider off (the crash kind is
     # counted and cleared: Ride Tick has already stopped the board at the wall or put it on the ground); no Helm, no balance bar
-    bes = x.br(v("Escort")); bes2 = x.br(x.and_(v("Escort"), x.gti(v("Crash"), 0))); bes3 = x.br(v("Escort"))
+    # 0.2.0: Can fall off unticked (CanFall false, the player's board; a follower's is never set): her crash is counted and cleared
+    # as well, and a trick still open at the landing ends (Reset Tricks) instead of throwing her off
+    bes = x.br(v("Escort")); bes2 = x.br(x.and_(x.or_(v("Escort"), x.not_(v("CanFall"))), x.gti(v("Crash"), 0))); bes3 = x.br(v("Escort"))
+    bnf = x.br(v("Escort"))
     # play test 3: her weapon stays away the whole ride (a follower rode with her shotgun in hand; Jodi could mount with one drawn)
     g.chain("entry", x.do_self("Hold Game Input"), x.do_self("Holster", Who=v("Rider")), bri)
     g.chain(bri + ":then", bes); g.chain(bes + ":then", x.do_self("Auto Step", DT=dt), rt); g.chain(bes + ":else", x.do_self("Read Input", DT=dt), rt)
     g.chain(bri + ":else", x.do_self("Clear Input"), rt)
-    g.chain(rt, bes2); g.chain(bes2 + ":then", x.setv("RawCrash", x.addi(v("RawCrash"), 1)), x.setv("Crash", 0), bc); g.chain(bes2 + ":else", bc)
+    g.chain(rt, bes2); g.chain(bes2 + ":then", x.setv("RawCrash", x.addi(v("RawCrash"), 1)), x.setv("Crash", 0), bnf); g.chain(bes2 + ":else", bc)
+    g.chain(bnf + ":then", bc); g.chain(bnf + ":else", x.do_self("Reset Tricks"), bc)
     g.chain(bc + ":then", x.do_self("Throw Off", Kind=v("Crash")))
     g.chain(bc + ":else", x.do_self("Clip Step", DT=dt), bon)
     g.chain(bon + ":then", bes3)
     g.chain(bes3 + ":then", x.do(E_ACTOR, "K2_SetActorRelativeTransform", self=v("Rider"), NewRelativeTransform=_seat_tf(x, v("Rider")), bSweep="false",
                                  bTeleport="true"), x.do_self("Hold Pose"), x.do_self("Deck Pose"))
-    g.chain(bes3 + ":else", x.do_self("Helm", DT=dt), x.do_self("Hold Pose"), x.do_self("Deck Pose"), x.do_self("Balance Hud"))
+    bdot = x.br(v("HideDotOn"))                                 # 2026-12-18: Hide the crosshair while riding (Jodi only)
+    g.chain(bes3 + ":else", x.do_self("Helm", DT=dt), x.do_self("Hold Pose"), x.do_self("Deck Pose"), x.do_self("Balance Hud"), bdot)
+    g.chain(bdot + ":then", x.do_self("Hold Game Dot")); g.chain(bdot + ":else", x.do_self("Free Game Dot"))
     return fn("Rider Tick", [param("DT", "float")], graph=g)
 
 
@@ -443,19 +491,239 @@ def f_drop_pose():
 
 def f_play_fall():
     """On the thrown-off rider: kind 2 the hard fall (lies, gets up; her move input off for HARD_FALL_HOLD, once: a counter), else the
-    stumble."""
+    stumble. 0.2.0: kind 2 with Ragdoll on (the player's board only) is the game's ragdoll instead (Start Ragdoll; Rag Done ends the
+    hold, no timer)."""
     g = G(); x = X(g, "pf"); v = x.var
     fall = lambda anim: x.do(E_ANIMI, "PlaySlotAnimationAsDynamicMontage", self=_anim(x), Asset=names.obj(anim), SlotNodeName=POSE_SLOT,
                              BlendInTime=num(FALL_BLEND[0]), BlendOutTime=num(FALL_BLEND[1]), InPlayRate="1.0", LoopCount="1",
                              BlendOutTriggerTime="-1.0", InTimeToStartMontageAt="0.0")
-    bv = x.br(x.call(K_SYS, "IsValid", Object=v("Rider"))); bk = x.br(x.eqi("@entry.Kind", 2)); bh = x.br(x.and_(x.not_(v("HardHold")), x.not_(v("Escort"))))   # stage 6: never the player's input for a follower
+    bv = x.br(x.call(K_SYS, "IsValid", Object=v("Rider"))); bk = x.br(x.eqi("@entry.Kind", 2))
+    brag = x.br(x.and_(v("RagdollOn"), x.not_(v("Escort"))))
     tm = x.timer(HARD_OVER, P.HARD_FALL_HOLD)
     g.chain("entry", bv); g.chain(bv + ":then", bk)
-    g.chain(bk + ":then", fall(names.ANIM_FALL), bh)
-    g.chain(bh + ":then", x.do(E_CTRL, "SetIgnoreMoveInput", self=_pc(x), bNewMoveInput="true"), x.setv("HardHold", True), tm)
-    g.chain(bh + ":else", tm)
+    g.chain(bk + ":then", brag)
+    g.chain(brag + ":then", x.do_self("Start Ragdoll"))
+    g.chain(brag + ":else", fall(names.ANIM_FALL), x.do_self("Fall Tilt Start"), x.do_self("Hold Input"), tm)
     g.chain(bk + ":else", fall(names.ANIM_STUMBLE))
     return fn("Play Fall", [param("Kind", "int")], graph=g)
+
+
+def _wmesh(x): return x.var("Mesh", cls=E_CHAR, obj=x.var("FallWho"))
+
+
+def f_fall_tilt_start():
+    """2026-12-19: a hard fall as A_DS_Fall: her mesh's relative rotation kept (FallRel0; not again while a tilt runs: it would keep a
+    tilted one), the tilt's clock started (Fall Tilt Tick)."""
+    g = G(); x = X(g, "fs"); v = x.var
+    b = x.br(x.lt(v("FallT"), 0.0))
+    g.chain("entry", b)
+    g.chain(b + ":then", x.setv("FallWho", v("Rider")), x.setv("FallRel0", x.var("RelativeRotation", cls=E_SCENECOMP, obj=x.var("Mesh", cls=E_CHAR, obj=v("Rider")))),
+            x.setv("FallT", 0.0))
+    g.chain(b + ":else", x.setv("FallT", 0.0))
+    return fn("Fall Tilt Start", graph=g)
+
+
+def f_fall_tilt_tick():
+    """2026-12-19 (play test: after a hard fall on a ramp she lay half inside it, the ramp see-through): while A_DS_Fall runs her mesh is
+    tilted about its origin (on the ground under her capsule) so that its up is the ground's normal under her, with DS_FallTiltW of the
+    clip's time; ground steeper than FALL_TILT_MAX_DEG or none: no tilt. Past FALL_TILT_END: Fall Tilt Off."""
+    g = G(); x = X(g, "ft"); v = x.var; who = lambda: v("FallWho")
+    ba = x.br(x.ge(v("FallT"), 0.0))
+    s_t = x.setv("FallT", x.add(v("FallT"), "@entry.DT"))
+    bend = x.br(x.or_(x.ge(v("FallT"), R.FALL_TILT_END), x.not_(x.call(K_SYS, "IsValid", Object=who()))))
+    tr, ok, hr = x.trace(x.loc(who()), x.up(x.loc(who()), -R.FALL_TILT_TRACE), ignore=who()); hb = x.hit(hr)
+    n = "@%s.ImpactNormal" % hb
+    use = x.and_(ok, x.ge(_z(x, n), math.cos(math.radians(R.FALL_TILT_MAX_DEG))))
+    up = x.m("SelectVector", A=n, B=x.vec(0.0, 0.0, 1.0), bPickA=use)
+    nl = x.m("InverseTransformDirection", T=x.call(E_ACTOR, "GetTransform", self=who()), Direction=up)
+    tgt = x.m("ComposeRotators", A=v("FallRel0"), B=x.m("MakeRotFromZX", Z=nl, X=x.vec(1.0, 0.0, 0.0)))
+    rel = x.m("RLerp", A=v("FallRel0"), B=tgt, Alpha=_k(x, "DS_FallTiltW", T=v("FallT")), bShortestPath="true")
+    put = x.do(E_SCENECOMP, "K2_SetRelativeRotation", self=_wmesh(x), NewRotation=rel, bSweep="false", bTeleport="true")
+    g.chain("entry", ba); g.chain(ba + ":then", s_t, bend)
+    g.chain(bend + ":then", x.do_self("Fall Tilt Off")); g.chain(bend + ":else", tr, put)
+    return fn("Fall Tilt Tick", [param("DT", "float")], graph=g)
+
+
+def f_fall_tilt_off():
+    """The tilt ends: her mesh's kept rotation back (a valid FallWho), the clock stopped. Also at a mount and at EndPlay."""
+    g = G(); x = X(g, "fo"); v = x.var
+    ba = x.br(x.ge(v("FallT"), 0.0)); bv = x.br(x.call(K_SYS, "IsValid", Object=v("FallWho")))
+    g.chain("entry", ba); g.chain(ba + ":then", bv)
+    g.chain(bv + ":then", x.do(E_SCENECOMP, "K2_SetRelativeRotation", self=_wmesh(x), NewRotation=v("FallRel0"), bSweep="false", bTeleport="true"),
+            x.setv("FallT", -1.0))
+    g.chain(bv + ":else", x.setv("FallT", -1.0))
+    return fn("Fall Tilt Off", graph=g)
+
+
+def f_hold_input():
+    """A hard fall (the clip or the ragdoll): the player's move input off until End Hold, once (a counter; stage 6: never the
+    player's input for a follower)."""
+    g = G(); x = X(g, "hi"); v = x.var
+    bh = x.br(x.and_(x.not_(v("HardHold")), x.not_(v("Escort"))))
+    g.chain("entry", bh); g.chain(bh + ":then", x.do(E_CTRL, "SetIgnoreMoveInput", self=_pc(x), bNewMoveInput="true"), x.setv("HardHold", True))
+    return fn("Hold Input", graph=g)
+
+
+def _cb_cast(x, who):
+    c = x.nid("cb"); x.g.cast(c, P_CB, who, pure=False, miss="ignore"); return c, "@%s.%s" % (c, CB_CAST)
+
+
+def f_fall_hurt():
+    """0.2.0 Falls hurt Jodi (the player's board only, a crash): the game's Got Hurt(DS_FallHurt(Kind, impact speed) x Health Max, no
+    murderer, no forced ragdoll, no headshot): pain voice, screen effect, can kill. The game tears clothes in Got Hurt only with its
+    option Allow Scars (Character_Player_Base.Got Hurt): remembered, set to TearOn for this call, put back. No game state: Got Hurt
+    alone (the game's own reading of it then finds none either)."""
+    g = G(); x = X(g, "fh"); v = x.var
+    b = x.br(x.and_(v("HurtOn"), x.not_(v("Escort")), x.gti("@entry.Kind", 0), x.call(K_SYS, "IsValid", Object=v("Rider"))))
+    cb, who = _cb_cast(x, v("Rider"))
+    dmg = lambda: x.mul(_k(x, "DS_FallHurt", Kind="@entry.Kind", Speed=x.m("VSize", A=v("CrashV"))), x.var("Health Max", cls=P_CB, obj=who))
+    hurt = lambda: x.do(P_CB, "Got Hurt", self=who, damage=dmg(), murderer="None", **{"force ragdoll": "false", "headshot": "false"})
+    cg = x.nid("cg"); g.cast(cg, P_GS2, x.call(K_GS, "GetGameState"), pure=False); gs = "@%s.%s" % (cg, GS_CAST)
+    g.chain("entry", b); g.chain(b + ":then", cb); g.chain(cb, cg)
+    g.chain(cg, x.setv("ScarsWas", x.var("Allow Scars", cls=P_GS2, obj=gs)), x.setv("Allow Scars", v("TearOn"), cls=P_GS2, obj=gs), hurt(),
+            x.setv("Allow Scars", v("ScarsWas"), cls=P_GS2, obj=gs))
+    g.chain(cg + ":CastFailed", hurt())
+    return fn("Fall Hurt", [param("Kind", "int")], graph=g)
+
+
+def _mesh(x): return x.var("Mesh", cls=E_CHAR, obj=x.var("Rider"))
+
+
+def f_start_ragdoll():
+    """0.2.0 Ragdoll on hard falls: the game's ragdoll (Change Ragdoll State: Enable Ragdoll Ex, montages stopped, capsule without
+    collision, no movement), her bodies carry on with the launch velocity; move and game input off until Rag Done. Killed by the fall
+    (Fall Hurt): nothing; the game's death has its own ragdoll and must not get her input switched off."""
+    g = G(); x = X(g, "sr"); v = x.var
+    cb, who = _cb_cast(x, v("Rider"))
+    ba = x.br(x.gt(x.var("Health", cls=P_CB, obj=who), 0.0))
+    g.chain("entry", cb); g.chain(cb, ba)
+    g.chain(ba + ":then", x.do(P_CB, "Change Ragdoll State", self=who, enabled="true"),
+            x.do(E_SKMC, "SetAllUseCCD", self=_mesh(x), InUseCCD="true"),     # 2026-12-19: fast limbs fell through ramps (hollow trimesh)
+            x.do(E_SKMC, "SetAllPhysicsLinearVelocity", self=_mesh(x), NewVel=v("LaunchV"), bAddToCurrent="false"),
+            x.do_self("Hold Input"), x.do_self("Game Input", On="false"), x.setv("RagInputOff", True), x.setv("RagT", 0.0),
+            x.setv("RagPh", RAG_LYING))
+    return fn("Start Ragdoll", graph=g)
+
+
+def f_rag_tick():
+    """Every tick while her ragdoll runs (RagPh): dead (the fall's Got Hurt, a zombie) -> the game's death, only the hold ends (the
+    game's input stays off; Rag Off gives it back at EndPlay). Alive: Hold Game Input (a closed pause menu gave it back). Lying: her
+    capsule follows her pelvis (as Zombie_Controller keeps a ragdolled zombie's actor; the view follows); when DS_RagTry (still after
+    RAG_MIN, or RAG_MAX) the game's order: Update Actor Location for Ragdoll (capsule on the floor under the pelvis), then Can I Stand
+    (asked with the capsule centred on the pelvis it is half under the floor: always no), DS_RagUp -> Rag Get Up; no: the next tick
+    follows the pelvis again and retries. Getting up: after the get-up montage's length, Rag Done."""
+    g = G(); x = X(g, "rt"); v = x.var; dt = "@entry.DT"
+    b0 = x.br(x.gti(v("RagPh"), RAG_NONE))
+    cb, who = _cb_cast(x, v("Rider"))
+    ba = x.br(x.gt(x.var("Health", cls=P_CB, obj=who), 0.0))
+    bl = x.br(x.eqi(v("RagPh"), RAG_LYING))
+    pelvis = x.call(E_SCENECOMP, "GetSocketLocation", self=_mesh(x), InSocketName="pelvis")
+    follow = x.do(E_ACTOR, "K2_SetActorLocation", self=v("Rider"), NewLocation=pelvis, bSweep="false", bTeleport="false")
+    pv = x.do(E_PRIM, "GetPhysicsLinearVelocity", self=_mesh(x), BoneName="pelvis")   # impure in 4.27: chained, kept in RagPelS
+    ps = lambda: v("RagPelS")
+    tr = x.br(_k(x, "DS_RagTry", T=v("RagT"), PelvisSpeed=ps()))
+    floor = x.do(P_CB, "Update Actor Location for Ragdoll", self=who)
+    can = x.do(P_CB, "Can I Stand", self=who)
+    up = x.br(_k(x, "DS_RagUp", T=v("RagT"), PelvisSpeed=ps(), CanStand="@%s.yes" % can))
+    bdone = x.br(x.ge(v("RagT"), v("RagUpT")))
+    g.chain("entry", b0); g.chain(b0 + ":then", cb)
+    g.chain(cb + ":CastFailed", x.do_self("Rag Done"))
+    g.chain(cb, ba)
+    g.chain(ba + ":else", x.setv("RagPh", RAG_NONE), x.do_self("End Hold"))
+    g.chain(ba + ":then", x.do_self("Hold Game Input"), x.setv("RagT", x.add(v("RagT"), dt)), bl)
+    g.chain(bl + ":then", follow, pv, x.setv("RagPelS", x.m("VSize", A="@%s.ReturnValue" % pv)), tr); g.chain(tr + ":then", floor, can, up); g.chain(up + ":then", x.do_self("Rag Get Up"))
+    g.chain(bl + ":else", bdone); g.chain(bdone + ":then", x.do_self("Rag Done"))
+    return fn("Rag Tick", [param("DT", "float")], graph=g)
+
+
+def f_rag_get_up():
+    """The game's get-up order (Zombie_Controller's): Update Actor Location for Ragdoll (capsule over the pelvis, turned as she lies),
+    the side she lies on (Get Section for Getup Montage, read before the bodies stop: pelvis roll < 0 = "Second" = on her back,
+    else "Default" = face down), Change Ragdoll State(false) (Jodi's Disable Ragdoll: physics off, capsule Pawn, walking), then her own
+    get-up: the sequence of that side (GETUP_SEQ_FRONT for "Second", else GETUP_SEQ_BACK) as a dynamic montage in DefaultSlot from its
+    still lying frame with no blend in (2026-12-19: Play Montage with Female_KnockDown blended in from the riding pose, legs twisted
+    for a moment); Change Nomontage Time(0.3) first, as her Play Montage does; RagUpT = the rest of the sequence."""
+    g = G(); x = X(g, "ru"); v = x.var
+    cb, who = _cb_cast(x, v("Rider"))
+    cp = x.nid("cp"); g.cast(cp, P_CPB, v("Rider"), pure=False, miss="ignore"); cpb = "@%s.%s" % (cp, CPB_CAST)
+    front = lambda: x.m("EqualEqual_NameName", A=v("RagSec"), B="Second")
+    sp = x.call(K_SYS, "MakeSoftObjectPath", PathString=x.m("SelectString", A=GETUP_SEQ_FRONT[0], B=GETUP_SEQ_BACK[0], bPickA=front()))
+    ld = x.do(K_SYS, "LoadAsset_Blocking", Asset=x.call(K_SYS, "Conv_SoftObjPathToSoftObjRef", SoftObjectPath=sp))
+    cm = x.nid("cm"); g.cast(cm, E + "AnimSequenceBase", "@%s.ReturnValue" % ld)
+    at = lambda: x.sel(front(), GETUP_SEQ_FRONT[1], GETUP_SEQ_BACK[1])
+    nm = x.do(P_CB, "Change Nomontage Time", self=who, time="0.3")
+    pm = x.do(E_ANIMI, "PlaySlotAnimationAsDynamicMontage", self=_anim(x), Asset="@%s.AsAnim Sequence Base" % cm, SlotNodeName="DefaultSlot",
+              BlendInTime="0.0", BlendOutTime=num(GETUP_BLEND_OUT), InPlayRate="1.0", LoopCount="1", BlendOutTriggerTime="-1.0",
+              InTimeToStartMontageAt=at())
+    g.chain("entry", cb)
+    g.chain(cb, x.do(P_CB, "Update Actor Location for Ragdoll", self=who), x.setv("RagSec", x.call(P_CB, "Get Section for Getup Montage", self=who)),
+            x.do(P_CB, "Change Ragdoll State", self=who, enabled="false"), x.do(E_SKMC, "SetAllUseCCD", self=_mesh(x), InUseCCD="false"),
+            x.setv("RagT", 0.0), x.setv("RagUpT", 0.0), x.setv("RagPh", RAG_GETUP), cp)
+    g.chain(cp, ld, nm, pm, x.setv("RagUpT", x.sel(front(), GETUP_SEQ_FRONT[2] - GETUP_SEQ_FRONT[1], GETUP_SEQ_BACK[2] - GETUP_SEQ_BACK[1])))
+    return fn("Rag Get Up", graph=g)
+
+
+def f_rag_done():
+    """Up again (or the ragdoll could not go on): move input (End Hold) and the game's input back."""
+    g = G(); x = X(g, "rd")
+    g.chain("entry", x.setv("RagPh", RAG_NONE), x.do_self("End Hold"), x.do_self("Game Input", On="true"), x.setv("RagInputOff", False))
+    return fn("Rag Done", graph=g)
+
+
+GAME_DOT = "Image_crosshair_point"    # PlayingHud's centre dot, an Image (EvilHoney eh_bp_ship.py; its play test 2)
+
+
+def _game_dot(x):
+    """The game's crosshair (centre dot), step by step: the game state (GetGameState cast to TKA_GameState), its UserInterface
+    (PlayingHud), the image. Returns the first branch, the last branch and the image getter; a missing step ends silently."""
+    cg = x.nid("cg"); x.g.cast(cg, P_GS2, x.call(K_GS, "GetGameState"))
+    gs = lambda: "@%s.%s" % (cg, GS_CAST)
+    ui = lambda: x.var("UserInterface", cls=P_GS2, obj=gs())
+    img = lambda: x.var(GAME_DOT, cls=P_HUD, obj=ui())
+    valid = lambda o: x.br(x.call(K_SYS, "IsValid", Object=o))
+    b1, b2, b3 = valid(gs()), valid(ui()), valid(img())
+    x.g.chain(b1 + ":then", b2); x.g.chain(b2 + ":then", b3)
+    return b1, b3, img
+
+
+def f_hold_game_dot():
+    """2026-12-18, every tick she rides with Hide the crosshair while riding (HideDotOn): the game's centre dot invisible through its
+    render opacity, which the game never writes (Jodi's tick sets it visible every tick). Not 0: the value remembered once
+    (DotHidden, DotOpacity), then 0. As EvilHoney's Hold Game Dot."""
+    g = G(); x = X(g, "hd")
+    b1, b3, img = _game_dot(x)
+    shown = x.br(x.m("NotEqual_FloatFloat", A=x.call(E_WIDGET, "GetRenderOpacity", self=img()), B="0.0"))
+    first = x.br(x.var("DotHidden"))
+    hide = x.do(E_WIDGET, "SetRenderOpacity", self=img(), InOpacity="0.0")
+    g.chain("entry", b1); g.chain(b3 + ":then", shown); g.chain(shown + ":then", first)
+    g.chain(first + ":then", hide)
+    g.chain(first + ":else", x.setv("DotOpacity", x.call(E_WIDGET, "GetRenderOpacity", self=img())), x.setv("DotHidden", "true"), hide)
+    return fn("Hold Game Dot", graph=g)
+
+
+def f_free_game_dot():
+    """Off the board (Unseat, EndPlay) or the option turned off while riding: the remembered render opacity back, once."""
+    g = G(); x = X(g, "fd")
+    bh = x.br(x.var("DotHidden"))
+    b1, b3, img = _game_dot(x)
+    g.chain("entry", bh); g.chain(bh + ":then", x.setv("DotHidden", "false"), b1)
+    g.chain(b3 + ":then", x.do(E_WIDGET, "SetRenderOpacity", self=img(), InOpacity=x.var("DotOpacity")))
+    return fn("Free Game Dot", graph=g)
+
+
+def f_rag_off():
+    """EndPlay (level change, the board goes): a living ragdoll gets up now, input back; after her death (Rag Tick left the game's
+    input off) the game's input back too (RagInputOff)."""
+    g = G(); x = X(g, "ro"); v = x.var
+    cb, who = _cb_cast(x, v("Rider"))
+    bl = x.br(x.and_(x.eqi(v("RagPh"), RAG_LYING), x.gt(x.var("Health", cls=P_CB, obj=who), 0.0)))
+    bo = x.br(x.gti(v("RagPh"), RAG_NONE))
+    g.chain("entry", cb); g.chain(cb, bl); g.chain(cb + ":CastFailed", bo)
+    g.chain(bl + ":then", x.do_self("Rag Get Up"), bo); g.chain(bl + ":else", bo)
+    bi = x.br(v("RagInputOff"))
+    g.chain(bo + ":then", x.do_self("Rag Done"), bi); g.chain(bo + ":else", bi)
+    g.chain(bi + ":then", x.do_self("Game Input", On="true"), x.setv("RagInputOff", False))
+    return fn("Rag Off", graph=g)
 
 
 def f_end_hold():
@@ -469,35 +737,41 @@ def f_end_hold():
 def f_read_input():
     """The keys (tests/sim_ride.py read_input is the same): W / S / A / D; stage 3: the pop key charges on the ground (no push or
     brake meanwhile) and pops at its release on the ground; a fresh trick key press in the air queues the trick of the directions
-    held (DS_TrickKind); the spin follows A/D unless locked (SpinLock: set by the key that chose a trick or was held at the take-off,
-    cleared once neither is held)."""
+    held (DS_TrickKind); the spin follows A/D unless locked (SpinLock: set by A/D held at a take-off without a pop,
+    cleared once neither is held; since 2026-12-18 a trick no longer locks it). 0.2.0: the keys are the variables Key* (settings, mirrored by the caller's Poll Keys); a fresh
+    KeyChrist press in the air queues the Christ Air (no trick open or queued, no grind or manual; also with air control held; the
+    spin stays free), GrabHeld is then that key (the held trick's key: DS_TrickStep holds the Christ Air while it is down)."""
     g = G(); x = X(g, "ri"); v = x.var; dt = "@entry.DT"
-    down = lambda k: x.call(E_PC, "IsInputKeyDown", self=_pc(x), Key=k)
+    down = lambda k: x.call(E_PC, "IsInputKeyDown", self=_pc(x), Key=v(k))
     key = lambda k: x.i2f(x.b2i(down(k)))
     ground = lambda: x.not_(v("Airborne"))
-    charging = lambda: x.and_(down(ST.KEY_POP), ground())
-    tilt = lambda: x.and_(down(ST.KEY_TILT), v("Airborne"))     # play test 2: air control, no trick starts, no spin meanwhile
-    fresh = x.and_(down(ST.KEY_TRICK), x.not_(v("LmbWas")), v("Airborne"), x.eqi(v("Trick"), 0), x.eqi(v("TrickQ"), 0), x.not_(tilt()))
-    side = lambda: x.or_(down(ST.KEY_LEFT), down(ST.KEY_RIGHT))
-    kind = _k(x, "DS_TrickKind", W=key(ST.KEY_PUSH), S=key(ST.KEY_BRAKE), A=key(ST.KEY_LEFT), D=key(ST.KEY_RIGHT))
+    charging = lambda: x.and_(down("KeyPop"), ground())
+    tilt = lambda: x.and_(down("KeyTilt"), v("Airborne"))     # play test 2: air control, no trick starts, no spin meanwhile
+    fresh = x.and_(down("KeyTrick"), x.not_(v("LmbWas")), v("Airborne"), x.eqi(v("Trick"), 0), x.eqi(v("TrickQ"), 0), x.not_(tilt()))
+    side = lambda: x.or_(down("KeyLeft"), down("KeyRight"))
+    kind = _k(x, "DS_TrickKind", W=key("KeyPush"), S=key("KeyBrake"), A=key("KeyLeft"), D=key("KeyRight"))
     holding = lambda: x.or_(charging(), x.gti(v("Grind"), 0), x.gti(v("Hold"), 0))
-    g.chain("entry", x.setv("InThr", x.sel(holding(), 0.0, key(ST.KEY_PUSH))), x.setv("InBrk", x.sel(holding(), 0.0, key(ST.KEY_BRAKE))),
+    christ = lambda: x.or_(x.eqi(v("Trick"), R.CHRIST), x.eqi(v("TrickQ"), R.CHRIST))     # the held trick is the Christ Air
+    g.chain("entry", x.setv("InThr", x.sel(holding(), 0.0, key("KeyPush"))), x.setv("InBrk", x.sel(holding(), 0.0, key("KeyBrake"))),
             # stage 4: the grind key (read before RmbWas changes)
-            x.setv("GrindNow", x.and_(down(ST.KEY_GRIND), x.not_(v("RmbWas")), ground(), x.eqi(v("Grind"), 0))),
-            x.setv("GrindLock", x.and_(v("GrindLock"), down(ST.KEY_GRIND))),
-            x.setv("GrindArm", x.and_(down(ST.KEY_GRIND), v("Airborne"), x.not_(v("GrindLock")))),
-            x.setv("ManKind", _k(x, "DS_ManualKind", W=key(ST.KEY_PUSH))), x.setv("RmbWas", down(ST.KEY_GRIND)),
-            x.setv("InSteer", x.sub(key(ST.KEY_RIGHT), key(ST.KEY_LEFT))),
-            x.setv("PopNow", x.and_(v("SpaceWas"), x.not_(down(ST.KEY_POP)), ground(), x.gt(v("Charge"), 0.0))),
+            x.setv("GrindNow", x.and_(down("KeyGrind"), x.not_(v("RmbWas")), ground(), x.eqi(v("Grind"), 0))),
+            x.setv("GrindLock", x.and_(v("GrindLock"), down("KeyGrind"))),
+            x.setv("GrindArm", x.and_(down("KeyGrind"), v("Airborne"), x.not_(v("GrindLock")))),
+            x.setv("ManKind", _k(x, "DS_ManualKind", W=key("KeyPush"))), x.setv("RmbWas", down("KeyGrind")),
+            x.setv("InSteer", x.sub(key("KeyRight"), key("KeyLeft"))),
+            x.setv("PopNow", x.and_(v("SpaceWas"), x.not_(down("KeyPop")), ground(), x.gt(v("Charge"), 0.0))),
             x.setv("PopCharge", x.sel(v("PopNow"), v("Charge"), v("PopCharge"))),
-            x.setv("Charge", _k(x, "DS_Charge", C=v("Charge"), Held=down(ST.KEY_POP), Ground=ground(), DT=dt)),
+            x.setv("Charge", _k(x, "DS_Charge", C=v("Charge"), Held=down("KeyPop"), Ground=ground(), DT=dt)),
             x.setv("TrickFresh", fresh),
-            x.setv("TrickQ", x.seli(v("TrickFresh"), kind, v("TrickQ"))),
-            x.setv("SpinLock", x.and_(x.or_(v("SpinLock"), x.and_(v("TrickFresh"), x.not_(x.m("EqualEqual_FloatFloat", A=v("InSteer"), B="0.0")))), side())),
+            x.setv("ChristFresh", x.and_(down("KeyChrist"), x.not_(v("QWas")), v("Airborne"), x.eqi(v("Trick"), 0), x.eqi(v("TrickQ"), 0),
+                                         x.not_(v("TrickFresh")), x.eqi(v("Grind"), 0), x.eqi(v("Hold"), 0))),
+            x.setv("TrickQ", x.seli(v("TrickFresh"), kind, x.seli(v("ChristFresh"), R.CHRIST, v("TrickQ")))),
+            x.setv("SpinLock", x.and_(v("SpinLock"), side())),     # 2026-12-18: a trick no longer locks the spin (play test, Ben)
             x.setv("InSpin", x.sel(x.or_(v("SpinLock"), tilt()), 0.0, v("InSteer"))),
-            x.setv("InPitch", x.sel(tilt(), x.sub(key(ST.KEY_PUSH), key(ST.KEY_BRAKE)), 0.0)),
-            x.setv("InRoll", x.sel(tilt(), x.sub(key(ST.KEY_LEFT), key(ST.KEY_RIGHT)), 0.0)),
-            x.setv("GrabHeld", down(ST.KEY_TRICK)), x.setv("SpaceWas", down(ST.KEY_POP)), x.setv("LmbWas", down(ST.KEY_TRICK)))
+            x.setv("InPitch", x.sel(tilt(), x.sub(key("KeyPush"), key("KeyBrake")), 0.0)),
+            x.setv("InRoll", x.sel(tilt(), x.sub(key("KeyLeft"), key("KeyRight")), 0.0)),
+            x.setv("GrabHeld", x.or_(x.and_(christ(), down("KeyChrist")), x.and_(x.not_(christ()), down("KeyTrick")))),
+            x.setv("SpaceWas", down("KeyPop")), x.setv("LmbWas", down("KeyTrick")), x.setv("QWas", down("KeyChrist")))
     return fn("Read Input", [param("DT", "float")], graph=g)
 
 
@@ -571,7 +845,11 @@ def f_leave_grind():
     """tests/sim_ride.py leave_grind(): heading back along the travel (or fakie as it came), the grind's numbers kept for F6, the
     take-off (the air step follows in Ride Tick's tick)."""
     g = G(); x = X(g, "lg"); v = x.var
-    g.chain("entry", x.setv("Fwd", x.vmul(v("GrindE"), v("GrindSign"))), x.setv("Leave", "@entry.Why"), x.setv("LastGrindT", v("BalT")),
+    # 0.2.0 task 7b: a grind left cleanly, with the tricks, flip and spin of the flight it was snapped from (StampMask / StampPitch /
+    # StampSpin)
+    st = x.do_self("Stamp It", Code=_k(x, "DS_GrindCode", Mask=v("StampMask"), Spin=v("StampSpin"), Pitch=v("StampPitch"), Grind=v("Grind"),
+                                       T=v("BalT"), Why="@entry.Why"))
+    g.chain("entry", st, x.setv("Fwd", x.vmul(v("GrindE"), v("GrindSign"))), x.setv("Leave", "@entry.Why"), x.setv("LastGrindT", v("BalT")),
             x.setv("LastGrindD", v("GrindDist")), x.setv("Grind", R.NO_GRIND), *_take_off(x, "@entry.Vel", "@entry.Popped"))
     return fn("Leave Grind", [param("Vel", VEC), param("Popped", "bool"), param("Why", "int")], graph=g)
 
@@ -652,10 +930,20 @@ def f_press_grind():
     b = x.br(x.and_(v("GrindNow"), x.eqi(v("Crash"), 0))); bh = x.br(x.gti(v("Hold"), 0)); bf = x.br(v("EdgeFound"))
     bv = x.br(x.not_(_k(x, "DS_IsVert", Up=v("Up"))))
     g.chain("entry", b); g.chain(b + ":then", x.setv("GrindNow", False), bh)
-    g.chain(bh + ":then", x.setv("Hold", R.HOLD_NONE))
+    g.chain(bh + ":then", x.do_self("Stamp It", Code=_k(x, "DS_HoldCode", Grind="0", Hold=v("Hold"), T=v("BalT"), Why="0")),  # 0.2.0 task 7b
+            x.setv("Hold", R.HOLD_NONE))
     g.chain(bh + ":else", x.do_self("Find Edge", Travel=travel(), Fall="0.0"), bf)
     g.chain(bf + ":then", x.do_self("Snap", Travel=travel())); g.chain(bf + ":else", bv); g.chain(bv + ":then", x.do_self("Start Manual"))
     return fn("Press Grind", graph=g)
+
+
+def f_stamp_it():
+    """0.2.0 task 7b: a stamp for the caller (tests/sim_ride.py stamp_it): Code (stamp.py) into StampWords and StampSeq + 1, which the
+    caller watches; only for a code, only the player's ridden board (never a follower's, never a loose one)."""
+    g = G(); x = X(g, "si"); v = x.var
+    b = x.br(x.and_(x.gti("@entry.Code", 0), x.and_(v("Mounted"), x.not_(v("Escort")))))
+    g.chain("entry", b); g.chain(b + ":then", x.setv("StampWords", "@entry.Code"), x.setv("StampSeq", x.addi(v("StampSeq"), 1)))
+    return fn("Stamp It", [param("Code", "int")], graph=g)
 
 
 def f_air_grind():
@@ -736,10 +1024,17 @@ def _take_off(x, vel, popped):
     """The take-off's steps (Ride Tick, Leave Grind): flight state, pop, spin lock; stage 4: no manual any more."""
     v = x.var
     pop_t = (0.0 if popped else R.POP_T) if isinstance(popped, bool) else x.sel(popped, 0.0, R.POP_T)
-    return [x.setv("Vel", vel), x.setv("Vert", _k(x, "DS_IsVert", Up=v("Up"))), x.setv("LipN", _k(x, "DS_LipN", Up=v("Up"))),
+    lock_ok = ("true" if not popped else v("Escort")) if isinstance(popped, bool) else x.or_(x.not_(popped), v("Escort"))
+    # 0.2.0 task 7b: a manual popped or rolled out of gives its stamp; the new jump counts its tricks, flip and spin afresh
+    stamp = [x.do_self("Stamp It", Code=_k(x, "DS_HoldCode", Grind="0", Hold=v("Hold"), T=v("BalT"), Why="0")),
+             x.setv("StampMask", 0), x.setv("StampSpin", 0.0), x.setv("StampPitch", 0.0)]
+    return stamp + [x.setv("Vel", vel), x.setv("Vert", _k(x, "DS_IsVert", Up=v("Up"))), x.setv("LipN", _k(x, "DS_LipN", Up=v("Up"))),
             x.setv("Airborne", True), x.setv("LaunchZ", _z(x, x.loc())), x.setv("PeakZ", _z(x, x.loc())), x.setv("Popped", popped),
             x.setv("PopT", pop_t), x.setv("AirT", 0.0),
-            x.setv("SpinLock", x.not_(x.m("EqualEqual_FloatFloat", A=v("InSteer"), B="0.0"))),
+            # 2026-12-18 (play test, Ben): A/D held at an ollie spins at once; only a take-off without a pop (rolled off an edge or
+            # a lip) locks it until both are let go, so steering on the ground or up a wall does not turn into a spin; a follower's take-off
+            # always (her autopilot's steering is no spin)
+            x.setv("SpinLock", x.and_(x.not_(x.m("EqualEqual_FloatFloat", A=v("InSteer"), B="0.0")), lock_ok)),
             x.setv("InSpin", x.sel(v("SpinLock"), 0.0, v("InSteer"))), x.setv("Hold", R.HOLD_NONE)]
 
 
@@ -761,10 +1056,11 @@ def f_ride_tick():
     n = lambda: x.normal(v("SumN"))
     p = lambda: x.vmul(v("SumP"), x.div(1.0, x.i2f(v("Hits"))))
     s_up = x.setv("Up", _k(x, "DS_Align", Up=v("Up"), N=n(), DT=dt))
-    steer = x.sel(x.gti(v("Hold"), 0), 0.0, v("InSteer"))                   # stage 4: A/D are the manual's balance
+    # stage 4: A/D are the manual's balance; 0.2.0: the Turning slider (TurnMul) scales the carve only (not the spin, not the balance)
+    steer = x.sel(x.gti(v("Hold"), 0), 0.0, x.mul(v("InSteer"), v("TurnMul")))
     s_fwd = x.setv("Fwd", _k(x, "DS_Heading", Fwd=v("Fwd"), Up=v("Up"), Deg=x.mul(_k(x, "DS_TurnRate", Speed=v("Speed"), Steer=steer), dt)))
     s_al = x.setv("Along", _k(x, "DS_Along", Fwd=v("Fwd"), N=n()))
-    s_spd = x.setv("Speed", _k(x, "DS_Speed", Speed=v("Speed"), Thr=v("InThr"), Brk=v("InBrk"), FwdZ=_z(x, v("Along")), DT=dt))
+    s_spd = x.setv("Speed", _k(x, "DS_Speed", Speed=v("Speed"), Thr=v("InThr"), Brk=v("InBrk"), FwdZ=_z(x, v("Along")), DT=dt, Top=v("TopSpeed")))
     start = lambda: x.vadd(p(), x.vmul(v("Up"), B.CENTER_Z * 100.0))
     reach = x.add(x.mul(v("Speed"), dt), x.sel(x.ge(v("Speed"), 0.0), B.NOSE * 100.0, -B.NOSE * 100.0))
     tr, ok, hr = x.trace(start(), x.vadd(start(), x.vmul(v("Along"), reach)), ignore=v("Rider"))
@@ -793,7 +1089,7 @@ def f_ride_tick():
     s_spin = x.setv("Fwd", _k(x, "DS_Spin", Fwd=v("Fwd"), Up=v("Up"), Steer=v("InSpin"), DT=dt))
     g.chain(a_t, a_p, bq)
     g.chain(bq + ":then", x.setv("Trick", v("TrickQ")), x.setv("TrickT", 0.0), x.setv("TrickQ", 0), x.setv("LastTrick", v("Trick")),
-            x.setv("Tricks", x.addi(v("Tricks"), 1)), bt)
+            x.setv("Tricks", x.addi(v("Tricks"), 1)), x.setv("StampMask", _k(x, "DS_StampMask", Mask=v("StampMask"), Kind=v("Trick"))), bt)
     g.chain(bq + ":else", bt)
     g.chain(bt + ":then", s_tt, bdn)
     g.chain(bdn + ":then", x.setv("DeckFlip", x.m("NotEqual_BoolBool", A=v("DeckFlip"), B=x.eqi(v("Trick"), R.SHOVE_IT))), x.setv("Trick", 0), s_spin)
@@ -803,7 +1099,9 @@ def f_ride_tick():
     s_tf = x.setv("TiltF", _k(x, "DS_TiltFwd", Fwd=v("Fwd"), Up=v("Up"), Pitch=v("InPitch"), Roll=v("InRoll"), DT=dt))
     s_tu = x.setv("Up", _k(x, "DS_TiltUp", Fwd=v("Fwd"), Up=v("Up"), Pitch=v("InPitch"), Roll=v("InRoll"), DT=dt))
     s_air = x.setv("Vel", _k(x, "DS_Air", Vel=v("Vel"), DT=dt)); bv = x.br(v("Vert"))
-    g.chain(s_spin, btl); g.chain(btl + ":then", s_tf, s_tu, x.setv("Fwd", v("TiltF")), s_air); g.chain(btl + ":else", s_air)
+    s_sacc = x.setv("StampSpin", _k(x, "DS_StampSpin", Acc=v("StampSpin"), Steer=v("InSpin"), DT=dt))      # 0.2.0 task 7b
+    s_pacc = x.setv("StampPitch", _k(x, "DS_StampPitch", Acc=v("StampPitch"), Pitch=v("InPitch"), DT=dt))  # 0.2.0: Frontflip / Backflip
+    g.chain(s_spin, s_sacc, btl); g.chain(btl + ":then", s_tf, s_tu, x.setv("Fwd", v("TiltF")), s_pacc, s_air); g.chain(btl + ":else", s_air)
     s_lock = x.setv("Vel", _k(x, "DS_VertLock", Vel=v("Vel"), Lip=v("LipN")))
     a0 = lambda: x.vadd(x.loc(), x.vmul(v("Up"), B.AIR_CLEAR * 100.0))   # off the surface it just left
     ta, oka, hra = x.trace(a0(), x.vadd(a0(), x.vmul(v("Vel"), dt)), ignore=v("Rider")); ha = x.hit(hra)
@@ -822,14 +1120,17 @@ def f_ride_tick():
     g.chain(s_air, bv); g.chain(bv + ":then", tv, bvt); g.chain(bvt + ":then", s_turn, s_lip, s_lock); g.chain(bvt + ":else", s_lock)
     g.chain(s_lock, agr); g.chain(bv + ":else", agr); g.chain(agr, bag); g.chain(bag + ":else", ta)
     # stage 6: a follower's flight into a surface it may not land on glances off it (no crash: it slides down and lands on the ground)
-    bgl = x.br(x.and_(v("Escort"), x.not_(_k(x, "DS_LandOk", Up=v("Up"), N=hn()))))
+    # 0.2.0: so does the player's with Can fall off unticked (CanFall false, while she rides; a loose board keeps DS_LieKind), but only
+    # off a face steeper than WALL_COS: any other surface it lands on, on its wheels (LieKind below), the crash cleared in Rider Tick
+    nofall = lambda: x.and_(x.and_(v("Mounted"), x.not_(v("CanFall"))), x.not_(v("Escort")))
+    bgl = x.br(x.and_(x.or_(v("Escort"), x.and_(nofall(), x.lt(_z(x, hn()), R.WALL_COS))), x.not_(_k(x, "DS_LandOk", Up=v("Up"), N=hn()))))
     glance = [x.setv("Vel", _k(x, "DS_ApGlance", Vel=v("Vel"), N=hn())), x.setv("Glances", x.addi(v("Glances"), 1)),
               x.setv("BadLand", x.addi(v("BadLand"), 1)), x.do_self("Place", Loc=x.vadd(x.loc(), x.vmul(v("Vel"), dt))),
               x.setv("PeakZ", x.fmax(v("PeakZ"), _z(x, x.loc())))]
     g.chain(ta, bh)
     # play test 2: how the board meets the surface (DS_LieKind): on its wheels, tipping over onto them, upside down (it lies still),
     # or it glances off a steep one and falls on (it used to take any surface's normal as its up: it rolled on along a wall)
-    s_lie = x.setv("LieKind", _k(x, "DS_LieKind", Up=v("Up"), N=hn())); blg = x.br(x.eqi(v("LieKind"), R.LIE_GLANCE))
+    s_lie = x.setv("LieKind", x.seli(nofall(), R.LIE_WHEELS, _k(x, "DS_LieKind", Up=v("Up"), N=hn()))); blg = x.br(x.eqi(v("LieKind"), R.LIE_GLANCE))
     glance2 = [x.setv("Vel", _k(x, "DS_ApGlance", Vel=v("Vel"), N=hn())), x.setv("Glances", x.addi(v("Glances"), 1)),
                x.do_self("Place", Loc=x.vadd(x.loc(), x.vmul(v("Vel"), dt))), x.setv("PeakZ", x.fmax(v("PeakZ"), _z(x, x.loc())))]
     land = [x.setv("LandKind", x.seli(_k(x, "DS_HardLand", Vel=v("Vel"), N=hn()), 2, x.seli(x.ge(v("AirT"), R.LAND_POSE), 1, 0))),
@@ -838,12 +1139,16 @@ def f_ride_tick():
             x.setv("Up", _k(x, "DS_LieUp", Kind=v("LieKind"), N=hn())),
             x.setv("Speed", _k(x, "DS_LieSpeed", Kind=v("LieKind"), Speed=x.dot(v("Vel"), v("Fwd")))), x.setv("Airborne", False),
             x.do_self("Place", Loc=_k(x, "DS_LieLoc", Kind=v("LieKind"), Imp="@%s.ImpactPoint" % ha, N=hn())),
-            x.setv("Trick", 0), x.setv("TrickQ", 0), x.setv("Popped", False)]
+            x.setv("Trick", 0), x.setv("TrickQ", 0), x.setv("Popped", False),
+            # 0.2.0 task 7b: a clean landing on its wheels stamps the jump's tricks, flip and spin
+            x.do_self("Stamp It", Code=x.seli(x.and_(v("StampOk"), x.eqi(v("LieKind"), R.LIE_WHEELS)),
+                                              _k(x, "DS_JumpCode", Mask=v("StampMask"), Spin=v("StampSpin"), Pitch=v("StampPitch")), 0)),
+            x.setv("StampMask", 0), x.setv("StampSpin", 0.0), x.setv("StampPitch", 0.0)]          # a later grind from the ground carries nothing of this jump
     bflip = x.br(x.eqi(v("LieKind"), R.LIE_FLIP))
     g.chain(bh + ":then", bgl); g.chain(bgl + ":then", *glance); g.chain(bgl + ":else", bl)
-    g.chain(bl + ":else", x.setv("BadLand", x.addi(v("BadLand"), 1)),
+    g.chain(bl + ":else", x.setv("StampOk", False), x.setv("BadLand", x.addi(v("BadLand"), 1)),
             x.setv("Crash", _k(x, "DS_CrashKind", Speed=x.fmax(x.m("VSize", A=v("Vel")), R.BAD_LAND_MIN))), x.setv("CrashV", v("Vel")), s_lie)
-    g.chain(bl + ":then", s_lie)
+    g.chain(bl + ":then", x.setv("StampOk", True), s_lie)
     g.chain(s_lie, blg); g.chain(blg + ":then", *glance2); g.chain(blg + ":else", land[0])
     g.chain(*land, bflip); g.chain(bflip + ":then", x.setv("Resting", True))
     g.chain(bh + ":else", x.do_self("Place", Loc=x.vadd(x.loc(), x.vmul(v("Vel"), dt))), x.setv("PeakZ", x.fmax(v("PeakZ"), _z(x, x.loc()))))
@@ -857,7 +1162,8 @@ def f_ride_tick():
 
 def f_helm():
     """Her look input into the control rotation (as Jodi.Local Update View Input does it), pitch clamped; after CAM_IDLE s without
-    mouse input (LookIdle) the view turns to the heading (not on a vert wall); the arm takes that rotation; her capsule so that her mesh stands on Seat."""
+    mouse input (LookIdle) the view turns to the heading (not on a vert wall; 2026-12-18: only with CamFollowOn, "Camera follows the
+    board"); the arm takes that rotation and glides to its length (CamZoom, CAM_ZOOM_GLIDE); her capsule so that her mesh stands on Seat."""
     g = G(); x = X(g, "hm"); who = lambda: x.var("Rider"); dt = "@entry.DT"
     g.cast("hm_cpc", P_PC, _pc(x)); g.cast("hm_cj", P_JODI, who())
     lx, ly, _ = x.brk(x.var("Input Look Values", cls=P_PC, obj="@hm_cpc.AsTKA Controller"))
@@ -867,7 +1173,7 @@ def f_helm():
     fx, fy, _ = x.brk(x.var("Fwd"))
     still = x.and_(x.m("EqualEqual_FloatFloat", A=lx, B="0.0"), x.m("EqualEqual_FloatFloat", A=ly, B="0.0"))
     s_idle = x.setv("LookIdle", x.sel(still, x.add(x.var("LookIdle"), dt), 0.0))
-    rest = x.and_(x.ge(x.var("LookIdle"), ST.CAM_IDLE), x.ge(x.m("VSize", A=x.vec(fx, fy, 0.0)), ST.CAM_FOLLOW_MIN))
+    rest = x.and_(x.var("CamFollowOn"), x.ge(x.var("LookIdle"), ST.CAM_IDLE), x.ge(x.m("VSize", A=x.vec(fx, fy, 0.0)), ST.CAM_FOLLOW_MIN))
     cr = lambda: x.call(E_CTRL, "GetControlRotation", self=_pc(x))
     i = x.nid("br"); g.call(i, "/Script/Engine.KismetMathLibrary", "BreakRotator", inp={"InRot": cr()})
     follow = x.do(E_CTRL, "SetControlRotation", self=_pc(x), NewRotation=x.m(
@@ -880,6 +1186,8 @@ def f_helm():
     bv = x.br(x.call(K_SYS, "IsValid", Object=who())); bf = x.br(rest)
     tail = [x.do(E_CTRL, "SetControlRotation", self=_pc(x), NewRotation=rot()),
             x.do(E_SCENECOMP, "K2_SetWorldRotation", self=x.var("Arm"), NewRotation=rot(), bSweep="false", bTeleport="false"),
+            _arm_len(x, x.m("FInterpTo", Current=x.var("TargetArmLength", cls=E_SPRINGARM, obj=x.var("Arm")), Target=_arm_target(x),
+                            DeltaTime=dt, InterpSpeed=num(ST.CAM_ZOOM_GLIDE))),          # 2026-12-18: the mouse wheel's zoom
             x.do(E_ACTOR, "K2_SetActorRelativeTransform", self=who(), NewRelativeTransform=_seat_tf(x, who()), bSweep="false", bTeleport="true")]
     g.chain("entry", bv); g.chain(bv + ":then", ay, ap, s_idle, bf)
     g.chain(bf + ":then", follow, tail[0]); g.chain(bf + ":else", tail[0]); g.chain(*tail)
@@ -1093,7 +1401,7 @@ def f_weapon_back_check():
     # a follower's board arriving or following puts her back on (Escort Step): no weapon in between
     getting_on = x.and_(v("Escort"), x.or_(x.eqi(v("EscState"), vh.ST_ARRIVING), x.eqi(v("EscState"), vh.ST_FOLLOWING)))
     b = x.br(x.and_(x.call(K_SYS, "IsValid", Object=v("StowedWeapon")), x.not_(v("Mounted")), x.eqi(v("CarryPh"), CARRY_NONE),
-                    x.not_(x.eqi(v("Cmd"), CMD_MOUNT)), x.not_(getting_on)))
+                    x.not_(x.eqi(v("Cmd"), CMD_MOUNT)), x.not_(getting_on), x.eqi(v("RagPh"), RAG_NONE)))   # 0.2.0: after her get-up
     g.chain("entry", b); g.chain(b + ":then", x.do_self("Give Weapon Back"))
     return fn("Weapon Back Check", graph=g)
 
@@ -1196,6 +1504,25 @@ def f_release():
     return fn("Release", graph=g)
 
 
+def f_carry_tuck():
+    """2026-12-19 (play test: carried, the board's top end hid her right forearm; it should lie under the arm, the arm wedging it):
+    once, as the board goes onto her back, it is turned about its nose end (the low end, behind her left thigh, stays) so its tail end
+    (at her right hand) moves carry.TUCK_CM along her facing, in under the forearm. Its grip side's direction is kept as near as the
+    turn allows (MakeRotFromXZ)."""
+    g = G(); x = X(g, "tk")
+    tf = lambda: x.call(E_ACTOR, "GetTransform", self=x.me())
+    nose = x.m("TransformLocation", T=tf(), Location=x.vec(*C.NOSE_END))
+    tail = x.m("TransformLocation", T=tf(), Location=x.vec(*C.TAIL_END))
+    fwd = x.call(E_ACTOR, "GetActorForwardVector", self=x.var("Carrier"))
+    tail2 = x.vadd(tail, x.vmul(fwd, C.TUCK_CM))
+    rot = x.m("MakeRotFromXZ", X=x.vsub(nose, tail2), Z=x.call(E_ACTOR, "GetActorUpVector", self=x.me()))
+    org = x.vsub(nose, x.m("GreaterGreater_VectorRotator", A=x.vec(*C.NOSE_END), B=rot))
+    put = x.do(E_ACTOR, "K2_SetActorLocationAndRotation", self=x.me(), NewLocation=org, NewRotation=rot, bSweep="false", bTeleport="true")
+    bv = x.br(_cvalid(x))
+    g.chain("entry", bv); g.chain(bv + ":then", put)
+    return fn("Carry Tuck", graph=g)
+
+
 def f_carry_tick():
     """CarryPh > 0 instead of riding or lying. Pick: the board flies from where it lay into her hand (DS_PickAlpha, until GRAB_T) and then
     follows the table (DS_PickLoc / DS_PickRot on her mesh); the carry pose starts CARRY_IN before the end; at PICK_T it hangs on
@@ -1221,8 +1548,10 @@ def f_carry_tick():
                   RotationRule="KeepWorld", ScaleRule="KeepWorld", bWeldSimulatedBodies="false")
     g.chain("entry", bv); g.chain(bv + ":then", s_t, x.do_self("Holster", Who=v("Carrier")), bph); g.chain(bv + ":else", x.do_self("Lay Down"))
     g.chain(bph + ":then", bpl); g.chain(bpl + ":then", x.do_self("Lay Down"))
-    g.chain(bpl + ":else", put, bin_); g.chain(bin_ + ":then", pose, x.setv("CarryPose", "@%s.ReturnValue" % pose), bend); g.chain(bin_ + ":else", bend)
-    g.chain(bend + ":then", attach, x.setv("CarryPh", CARRY_ON), x.setv("CarryMont", "None"), x.do_self("Free Still"))
+    g.chain(bpl + ":else", put, bin_)
+    g.chain(bin_ + ":then", pose, x.setv("CarryPose", "@%s.ReturnValue" % pose), bend); g.chain(bin_ + ":else", bend)
+
+    g.chain(bend + ":then", x.do_self("Carry Tuck"), attach, x.setv("CarryPh", CARRY_ON), x.setv("CarryMont", "None"), x.do_self("Free Still"))
     # drop
     g.chain(bph + ":else", bdr)
     bdl = x.br(x.and_(lost(), x.lt(v("CarryT"), C.REL_T)))
@@ -1249,7 +1578,7 @@ def f_carry_tick():
     return fn("Carry Tick", [param("DT", "float")], graph=g)
 
 
-STAGE5_FUNCS = [f_hold_still, f_free_still, f_holster, f_give_weapon_back, f_weapon_back_check, f_draw_block, f_start_pick, f_start_drop, f_pose_off, f_carry_off, f_lay_down, f_release, f_carry_tick]
+STAGE5_FUNCS = [f_fall_tilt_start, f_fall_tilt_tick, f_fall_tilt_off, f_carry_tuck, f_hold_still, f_free_still, f_holster, f_give_weapon_back, f_weapon_back_check, f_draw_block, f_start_pick, f_start_drop, f_pose_off, f_carry_off, f_lay_down, f_release, f_carry_tick]
 
 
 
@@ -1271,10 +1600,10 @@ def event_graph():
     # vehicle spots (2026-12-15): a board hanging in a map's rack (Racked) stays where the spot put it, no physics, until picked
     brk = x.br(v("Racked"))
     g.chain(bm + ":else", brk); g.chain(brk + ":then", dg); g.chain(brk + ":else", x.do_self("Idle Tick", DT=dt), dg)
-    g.chain(dg, x.do_self("Sound Step", DT=dt), x.do_self("Weapon Back Check"))   # stage 7: loops and one-shots; play test 3: the weapon
+    g.chain(dg, x.do_self("Sound Step", DT=dt), x.do_self("Weapon Back Check"), x.do_self("Rag Tick", DT=dt), x.do_self("Fall Tilt Tick", DT=dt))   # stage 7: loops and one-shots; play test 3: the weapon
     g.custom("hfo", HARD_OVER); g.chain("hfo", x.do_self("End Hold"))
     g.event("ep", E_ACTOR, "ReceiveEndPlay")                     # level change / Vanish: she must not stay attached or without input
-    g.chain("ep", x.do_self("Unseat"), x.do_self("Carry Off"), x.do_self("Give Weapon Back"), x.do_self("End Hold"), x.do_self("Diag Off"),
+    g.chain("ep", x.do_self("Fall Tilt Off"), x.do_self("Unseat"), x.do_self("Free Game Dot"), x.do_self("Rag Off"), x.do_self("Carry Off"), x.do_self("Give Weapon Back"), x.do_self("End Hold"), x.do_self("Diag Off"),
             x.do_self("Bal Off"))
     ds_bp_escort.events(g)                                       # stage 6: Follow, Disembark, Board, Dismiss
     # play test 2: while Draw Block has the board's input on (Jodi carries it), these keys never reach the game. Pressed and Released
@@ -1305,7 +1634,21 @@ def augments():
                       functions=[fn("Equip This Weapon", [param("weapon", "object:" + P_WEAPON_C)])]),
             blueprint(P_CNPC, mode="augment", functions=[fn("Ani Notify Grab Weapon", [param("equip", "bool")])]),
             # 2026-12-15: a follower down (Pilot Check): the game's ragdoll test and her health
-            blueprint(P_CB, mode="augment", variables=[var("Health", "float")], functions=[fn("Is Ragdoll ?", outputs=[param("yes", "bool")], pure=True)])]
+            blueprint(P_CB, mode="augment", variables=[var("Health", "float")], functions=[fn("Is Ragdoll ?", outputs=[param("yes", "bool")], pure=True)]),
+            # 0.2.0 Falls hurt Jodi / Ragdoll on hard falls (Character_Base declares them in the game; Play Montage stays on
+            # Character_Player_Base, where AltUI's kit stub has it: never the same name on parent and child)
+            blueprint(P_CB, mode="augment", variables=[var("Health Max", "float")],
+                      functions=[fn("Got Hurt", [param("damage", "float"), param("murderer", "object:" + P_CB), param("force ragdoll", "bool"),
+                                                 param("headshot", "bool")], [param("dead", "bool")]),
+                                 fn("Change Ragdoll State", [param("enabled", "bool")]), fn("Update Actor Location for Ragdoll"),
+                                 fn("Get Section for Getup Montage", outputs=[param("ReturnValue", "name")], pure=True),
+                                 fn("Can I Stand", outputs=[param("yes", "bool")]),
+                                 fn("Change Nomontage Time", [param("time", "float")])]),   # 2026-12-19: as her Play Montage does
+            blueprint(P_CPB, mode="augment", functions=[fn("Play Montage", [param("AnimMontage", "object:" + E + "AnimMontage"),
+                                                                            param("StartSectionName", "name")], [param("duration", "float")])]),
+            # 2026-12-18 the game's crosshair (PlayingHud before the game state, whose UserInterface it types)
+            blueprint(P_HUD, mode="augment", variables=[var(GAME_DOT, "object:" + E_IMAGE)]),
+            blueprint(P_GS2, mode="augment", variables=[var("Allow Scars", "bool"), var("UserInterface", "object:" + P_HUD)])]
 
 
 def board_bp():
@@ -1332,7 +1675,7 @@ def board_bp():
           var("Phase", "int", default=str(PH_IDLE)), var("Clip", "int", default="0"), var("ClipStart", "int", default="0"),
           var("ClipFrames", "int", default=str(P.clip_frames(CLIP_NAMES[0]))), var("ClipPhase", "float", default="0.5"),
           var("PushOn", "bool"), var("PushT", "float", default="0.0"), var("LeanNow", "float", default="0.0"),
-          var("LookIdle", "float", default="0.0"), var("Crash", "int", default="0"), var("LastCrash", "int", default="0"),
+          var("LookIdle", "float", default="0.0"), var("Crash", "int", default="0"), var("RagPelS", "float", default="0.0"), var("LastCrash", "int", default="0"),
           var("CrashV", VEC), var("LaunchV", VEC), var("Resting", "bool"), var("HardHold", "bool"),
           var("HeelRatio", "float", default="1.0"), var("HeelLift", "float", default="0.0"), var("Pose", "object:" + E + "AnimMontage"),
           # stage 2: the look, set by the caller (Sync Looks / Dress); LookFig / LookRev = whose look and which revision it shows
@@ -1344,7 +1687,7 @@ def board_bp():
           var("Charge", "float", default="0.0"), var("PopCharge", "float", default="0.0"), var("PopNow", "bool"), var("Popped", "bool"),
           var("PopT", "float", default=num(R.POP_T)), var("AirT", "float", default="0.0"), var("LastAir", "float", default="0.0"),
           var("Trick", "int", default="0"), var("TrickT", "float", default="0.0"), var("TrickQ", "int", default="0"),
-          var("TrickFresh", "bool"), var("LastTrick", "int", default="0"), var("Tricks", "int", default="0"), var("GrabHeld", "bool"),
+          var("TrickFresh", "bool"), var("ChristFresh", "bool"), var("QWas", "bool"), var("LastTrick", "int", default="0"), var("Tricks", "int", default="0"), var("GrabHeld", "bool"),
           var("InSpin", "float", default="0.0"), var("SpinLock", "bool"), var("DeckFlip", "bool"), var("LandKind", "int", default="0"),
           var("LandT", "float", default="0.0"), var("SpaceWas", "bool"), var("LmbWas", "bool"), var("CrouchLv", "int", default="0"),
           var("PoseStart", "int", default="-1"),
@@ -1359,7 +1702,7 @@ def board_bp():
           var("EdgeThin", "bool"), var("BestD", "float", default="0.0"), var("ProbeAx", VEC), var("ProbeC", VEC), var("ProbeAt", VEC),
           var("ProbeH", VEC), var("ProbeE", VEC), var("BalHud", "object:" + names.BALANCE_CLASS), var("BalShown", "bool"),
           # stage 5: carrying (set by the caller: Carrier, Cmd)
-          var("Carrier", "object:" + E_CHAR), var("CarryPh", "int", default=str(CARRY_NONE)), var("CarryT", "float", default="0.0"),
+          var("Carrier", "object:" + E_CHAR), var("CarryPh", "int", default=str(CARRY_NONE)), var("CarryT", "float", default="0.0"), var("FallT", "float", default="-1.0"), var("FallRel0", ROT), var("FallWho", "object:" + E_CHAR),
           var("CarryMont", "object:" + E + "AnimMontage"), var("CarryPose", "object:" + E + "AnimMontage"), var("CarryIgn", "bool"),
           var("PickAfter", "bool"), var("StartLoc", VEC), var("StartRot", ROT), var("GameWants", "bool"),
           var("Picks", "int", default="0"),
@@ -1368,12 +1711,31 @@ def board_bp():
           var("InPitch", "float", default="0.0"), var("InRoll", "float", default="0.0"), var("TiltF", VEC),
           var("SumF", VEC), var("SumB", VEC), var("LieKind", "int", default=str(R.LIE_WHEELS)), var("Corners", "int", default="0"),
           # vehicle spots (2026-12-15, set by the caller's Spot Board / Dress Spot): hangs in a rack; keeps the spot's look; never sent away
-          var("Racked", "bool"), var("LookFixed", "bool"), var("FromSpot", "bool")] + ds_bp_escort.variables() + ds_bp_sound.variables()
-    fns = [f_mount(), f_unseat(), f_vanish(), f_start_mount(), f_do_command(), f_step_off(), f_throw_off(), f_read_input(), f_clear_input(),
+          var("Racked", "bool"), var("LookFixed", "bool"), var("FromSpot", "bool"),
+          # 0.2.0: her keys and riding options, set by the caller (Poll Keys, every tick); the defaults are 0.1.0's behaviour.
+          # RagdollOn: Play Fall / Start Ragdoll; HurtOn, TearOn: Fall Hurt; KeyChrist: Read Input
+          *[var(k, ST.KEY, default=d) for k, _, d in UI.KEY_FIELDS],
+          var("TurnMul", "float", default="1.0"), var("TopSpeed", "float", default=repr(R.PUSH_TOP)), var("CanFall", "bool", default="true"), var("RagdollOn", "bool", default="false"),
+          var("HurtOn", "bool", default="false"), var("TearOn", "bool", default="false"),
+          # 2026-12-18: the camera (Helm): CamFollowOn = "Camera follows the board"; CamZoom = the arm length factor (mouse wheel, Cam Zoom
+          # in the caller)
+          var("CamFollowOn", "bool", default="true"), var("HideDotOn", "bool", default="true"), var("DotHidden", "bool"),
+          var("DotOpacity", "float", default="1.0"), var("CamZoom", "float", default=num(ST.CAM_ZOOM_DEFAULT)),
+          # 0.2.0 tasks 5 + 6: the game's Allow Scars before Got Hurt; the ragdoll's phase, time, get-up length and section
+          var("ScarsWas", "bool"), var("RagPh", "int", default=str(RAG_NONE)), var("RagT", "float", default="0.0"),
+          var("RagUpT", "float", default="0.0"), var("RagSec", "name"), var("RagInputOff", "bool"),
+          # 0.2.0 task 7b: the trick stamp: this jump's tricks (bits) and spin (deg), whether it landed cleanly; for the caller the last
+          # stamp's code and a counter it watches
+          var("StampMask", "int", default="0"), var("StampSpin", "float", default="0.0"), var("StampOk", "bool"),
+          var("StampPitch", "float", default="0.0"),       # 0.2.0: the pitch air control turned this jump (+ nose down): Frontflip / Backflip
+          var("StampWords", "int", default="0"), var("StampSeq", "int", default="0")] + ds_bp_escort.variables() + ds_bp_sound.variables()
+    fns = [f_mount(), f_unseat(), f_put_clear(), f_vanish(), f_start_mount(), f_do_command(), f_step_off(), f_throw_off(), f_read_input(), f_clear_input(),
            f_wheel_traces(), f_place(), f_ride_tick(), f_clip_step(), f_rider_tick(), f_idle_tick(), f_helm(), f_hold_pose(), f_drop_pose(),
            f_play_fall(), f_end_hold(), f_diag_text(), f_diag_tick(), f_diag_off(), f_apply_look(), f_reset_tricks(), f_deck_pose(),
            f_game_input(), f_hold_game_input(), f_find_edge(), f_snap(), f_leave_grind(), f_grind_step(), f_start_manual(), f_manual_step(),
-           f_press_grind(), f_air_grind(), f_balance_hud(), f_bal_off(), f_corner_snap()] + [f() for f in STAGE5_FUNCS] \
-        + ds_bp_ride.functions() + ds_bp_pose.functions() + ds_bp_carry.functions("board") + ds_bp_escort.functions() + ds_bp_sound.functions()
+           f_press_grind(), f_air_grind(), f_balance_hud(), f_bal_off(), f_corner_snap(), f_hold_input(), f_fall_hurt(), f_start_ragdoll(),
+           f_rag_tick(), f_rag_get_up(), f_rag_done(), f_rag_off(), f_stamp_it(), f_hold_game_dot(), f_free_game_dot()] + [f() for f in STAGE5_FUNCS] \
+        + ds_bp_ride.functions() + ds_bp_pose.functions() + ds_bp_carry.functions("board") + ds_bp_escort.functions() + ds_bp_sound.functions() \
+        + ds_bp_stamp.functions("board")
     return blueprint(names.BOARD, E_ACTOR, event_graph=event_graph(), defaults={"bCanBeDamaged": False}, components=comps,
                      functions=fns, variables=vs, interfaces=[vh.BPI])

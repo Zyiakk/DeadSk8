@@ -79,6 +79,31 @@ class AirClipTest(unittest.TestCase):
         for name in ("Land", "HardLand"):
             c = RD.ride_clip(name); self.assertTrue(same(c[0], air), name); self.assertTrue(same(c[-1], RD.STANCE), name)
 
+    def test_christ_air(self):
+        """0.2.0: from the air pose to the air pose; the feet on the board till the grab and again from the catch, off it (low,
+        legs hanging) when held; the left wrist on the board's wrist point with weight 1 from the grab to the catch; the right arm out."""
+        from deadsk8 import ride as R
+        c = RD.ride_clip("Christ"); n = len(c); air = RD.ride_clip("Air")[0]; mid = (n - 1) // 2; grab = int(round(R.CHRIST_GRAB * mid))
+        self.assertEqual(n, P.clip_frames("Christ"))
+        for f in (0, n - 1):         # the air pose; the wrist's target already on the board, with weight 0
+            self.assertTrue(same(dict(c[f], habs_l=air["habs_l"]), air), f); self.assertEqual(c[f]["habs_l"][3], 0.0)
+        for f in range(n):
+            ph = f / float(n - 1)
+            self.assertTrue(all(abs(a - b) < 1e-9 for a, b in zip(c[f]["habs_l"][:3], RD.rig_of(R.christ_wrist(ph)))), f)
+            if grab <= f <= n - 1 - grab: self.assertAlmostEqual(c[f]["habs_l"][3], 1.0, msg=f)
+            for s in RD.SIDES:
+                on = f <= grab or f >= n - 1 - grab
+                self.assertEqual(RD.standing(c[f], s) == "deck", on, (f, s))
+        hold = c[mid]
+        for s in RD.SIDES: self.assertLess(hold["foot_" + s][2], 0.0, s)                 # hanging down where the board was
+        self.assertGreater(hold["habs_l"][0], 45.0); self.assertGreater(hold["hand_r"][0], 40.0)     # both arms out to the sides
+        self.assertEqual(hold["free"], 1.0)
+        for k, v in RD._CHRIST_GRIP.items(): self.assertEqual(hold[k], v, k)            # the edge grip (ds_rider: christ_grip)
+        self.assertNotEqual(hold["thumb_l"], (0.0, 0.0, 0.0))
+        for name in ("Lean", "Grab", "Manual"):                                        # the thumb key is new: elsewhere as before
+            self.assertTrue(all(p["thumb_l"] == p["thumb_r"] == (0.0, 0.0, 0.0) for p in RD.ride_clip(name)), name)
+        self.assertEqual(RD.deck_of("Christ", mid), (R.CHRIST, 0.5, R.POP_T, 0))
+
     def test_crouch_levels_lower_the_pelvis(self):
         z = [RD.ride_clip(n)[10]["pel"][2] for n in P.LEAN_CLIPS]
         self.assertAlmostEqual(z[0], RD.STANCE["pel"][2]); self.assertAlmostEqual(z[0] - z[2], RD.CROUCH_DZ)

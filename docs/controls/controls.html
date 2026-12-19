@@ -28,6 +28,8 @@
 
 <h1>DeadSk8</h1>
 <p class="sub">Controls and how to do every trick · keyboard and mouse</p>
+<div class="tip">All keys in this guide are the defaults. Every one of them (mouse buttons included) can be changed on the AltUI page,
+tab <b>Settings</b>, section <b>Keys</b>; the tab <b>Controls</b> in the game shows your own keys. Needs AltUI 3.4.0 or newer.</div>
 
 <h2>On foot</h2>
 <table>
@@ -45,6 +47,7 @@
   <tr><td class="k"><kbd>A</kbd> / <kbd>D</kbd></td><td>Carve left / right. Steering gets wider the faster you go.</td></tr>
   <tr><td class="k"><kbd>J</kbd> tap</td><td>Step off. The board rolls on. Stepping off fast makes you stumble.</td></tr>
   <tr><td class="k"><kbd>J</kbd> hold</td><td>Step off and pick the board up.</td></tr>
+  <tr><td class="k">Mouse&nbsp;wheel</td><td>Camera closer / farther; kept for the next ride.</td></tr>
 </table>
 <div class="tip">Big ramps need momentum. At 10 m/s you only make it up the 3 m ramps; hold <kbd>W</kbd> for several seconds before
 the 5 m and 7 m ramps and the halfpipe.</div>
@@ -69,6 +72,9 @@ A quick tap jumps about 25 cm; a full charge (0.5 s) about 60 cm. The ollie pops
   <tr><td><b>Shove-it</b></td><td><kbd>S</kbd> + left click</td><td>The board turns 180° under her feet (backside); she stays facing forward.</td></tr>
   <tr><td><b>Grab</b></td><td><kbd>W</kbd> + left click, <b>hold</b></td><td>She reaches down and grabs the toe edge; the grab lasts as long as you hold the button.
       Let go in time for the landing.</td></tr>
+  <tr><td><b>Christ Air</b></td><td><kbd>Q</kbd>, <b>hold</b></td><td>She takes the board off her feet with her front hand and stretches
+      both arms out to the sides, legs hanging down: the cross. It lasts as long as you hold <kbd>Q</kbd>; let go at least 0.2 s before
+      the landing so the board is back under her feet. Spins and air control (<kbd>Shift</kbd>) work during it.</td></tr>
 </table>
 <div class="tip">A flip or shove-it takes about 0.37 s. Charge the ollie fully and click right after the pop, or she lands before the
 board comes round. Use ramps and kickers for more air time.</div>
@@ -82,7 +88,8 @@ second for a 180, one second for a 360. Spins combine with flip tricks.</p>
 <kbd>W</kbd> tips the nose down, <kbd>S</kbd> tips it up, <kbd>A</kbd> / <kbd>D</kbd> roll the board to the left / right. Use it to
 match the board to the slope you land on: off a steep kicker onto flat ground, hold <kbd>Shift</kbd> + <kbd>W</kbd> until the board
 is level. While <kbd>Shift</kbd> is held, <kbd>A</kbd> / <kbd>D</kbd> do not spin and a click starts no trick; let go of
-<kbd>Shift</kbd> to spin or flip.</p>
+<kbd>Shift</kbd> to spin or flip. With enough air, hold <kbd>Shift</kbd> + <kbd>W</kbd> for a whole turn forward (about 2 s) and
+land on the wheels: a <b>frontflip</b>; <kbd>Shift</kbd> + <kbd>S</kbd> backward: a <b>backflip</b>.</p>
 
 <h3>Landing</h3>
 <ul>
@@ -140,13 +147,31 @@ is level. While <kbd>Shift</kbd> is held, <kbd>A</kbd> / <kbd>D</kbd> do not spi
   <li>Boardslide on the coping: roll up the quarter at an angle, ollie onto the coping turned across it, right button held.</li>
 </ul>
 
+<h2>Falls and riding options</h2>
+<p>On the tab <b>Settings</b> of the AltUI page, section <b>Riding and falls</b> (Jodi only; followers never fall):</p>
+<ul>
+  <li><b>Top speed (m/s)</b>: how fast pushing gets her (6-25, default 18); followers take the same.</li>
+  <li><b>Turning (%)</b>: how tightly the board carves (50-300, default 100).</li>
+  <li><b>Camera follows the board</b>: on, the camera turns back behind the board after 1 s without the mouse; off, it stays where
+    you left it. The <b>mouse wheel</b> moves the camera closer or farther while riding (kept for the next ride).</li>
+  <li><b>Hide the crosshair while riding</b>: on, the game's centre dot is hidden while you ride and comes back when you get off.</li>
+  <li><b>Can fall</b>: switched off, no wall or landing throws you off; walls stop the board and bad landings straighten out.</li>
+  <li><b>Ragdoll on hard falls</b>: a hard fall becomes full ragdoll physics with the speed of the ride; she gets up on her own.</li>
+  <li><b>Falls hurt Jodi</b>: a stumble costs about 3 % health, a hard fall 8-25 % by the speed of the impact.</li>
+  <li><b>Damage tears clothes</b>: with <b>Falls hurt Jodi</b>, the damage can tear her clothes.</li>
+</ul>
+
 <h2>Settings</h2>
-<p>AltUI, Mods tab, entry <b>DeadSk8</b>, tab <b>Settings</b>: call key, sound volume, deck picture and grip colour per
+<p>AltUI, Mods tab, entry <b>DeadSk8</b>, tab <b>Settings</b>: all keys, sound volume, deck picture and grip colour per
 figure, and a button to put a board down. The tab <b>Controls</b> has this guide in short, in the game. Followers can ride too: choose
 <b>DeadSk8 board</b> in a follower's vehicle menu.</p>
+<p>A landed trick (flip, shove-it, grab, Christ Air, frontflip / backflip, a spin from 180, a grind or manual held at least 1 s) shows its name as a stamp at
+the top of the screen; <b>Trick stamp</b>, <b>Stamp colour</b>, <b>Stamp size (%)</b> and <b>Stamp height (%)</b> on the tab <b>Settings</b>
+switch and shape it (Jodi only). Several tricks of one jump appear side by side, e.g. KICKFLIP + 360, KICKFLIP + BACKFLIP + 360 or KICKFLIP + 50-50
+(three tricks at most: flip trick or Christ Air first, then frontflip / backflip, then the spin, which is left out first).</p>
 <p>While she rides or carries the board her weapon stays holstered (followers too). While she carries it the left and right
 mouse button, <kbd>R</kbd>, <kbd>Q</kbd> and <kbd>X</kbd> do nothing; walking, jumping, climbing and <kbd>E</kbd> work as usual.</p>
 
-<p class="foot">DeadSk8 0.1.0 · Zyiakk</p>
+<p class="foot">DeadSk8 0.2.0 · Zyiakk</p>
 </body>
 </html>

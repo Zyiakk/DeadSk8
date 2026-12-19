@@ -16,6 +16,10 @@ Stage 5: A_DS_Pick.fbx, A_DS_Carry.fbx, A_DS_Drop.fbx (rider.carry_clip, like th
 no curves); checked for the feet on the floor, her right wrist on the board's grip point (carry.py's keys, WRIST_TOL) from the grab
 on and until the release, and the board's model never in her body (BOARD_TOL; her right hand holds it and is left out). --new with
 --sheets renders only the stage 5 sheets (pick, carry, drop with the mount, manual, nosemanual).
+0.2.0: the Christ clip (rider.christ_clip): the board comes off her feet into her left hand (rider.Deck of the trick's phase); checked
+for her left wrist on the board's wrist point (ride.christ_wrist, WRIST_TOL) wherever the hand holds it, the board clear of her body
+(BOARD_TOL, her left hand left out), her feet as in the other air clips, and held, her grip (christ_grip: finger tips on the grip,
+thumb tip on the bottom, GRIP_GAP); --christ with --sheets renders only christ.png.
 Prints RIDER OK frames=<TOTAL> falls=2."""
 import json, math, os, sys
 import bpy
@@ -33,6 +37,7 @@ from ds_rig import R, E
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 DRAFT = "--draft" in ARGS
+CHRIST_ONLY = "--christ" in ARGS             # --sheets: only the Christ Air's sheet
 NEW_ONLY = "--new" in ARGS                   # --sheets: only the stage 5 sheets (pick, carry, drop, manual, nosemanual)
 CHECK_SHOES = ((0.0, 0.0), (0.5, 4.0), (1.0, 0.0), (1.0, 12.0))
 SOLE_LOW, SOLE_HIGH = -0.3, 2.0      # cm: a standing sole's lowest point over its surface (the skin's blend may sink it a few mm)
@@ -93,7 +98,7 @@ def tip_clear(hold):
 
 def rig_params(pose, shoe, deck=None):
     """A rider.py pose -> the solver's parameters (ds_rig.Rig.solve)."""
-    up = Vector((0.0, 0.0, shoe.raise_z))
+    up = Vector((0.0, 0.0, shoe.raise_z * (1.0 - pose["free"])))      # 0.2.0: the Christ Air's free feet take the raise off
     yaw, pitch, roll = pose["prot"]
     Pm = {"pos": Vector(pose["pel"]) + up, "body": R((0, 0, 1), yaw) @ R((1, 0, 0), pitch) @ R((0, 1, 0), roll)}
     sy, sp, sr = pose["spine"]
@@ -105,7 +110,7 @@ def rig_params(pose, shoe, deck=None):
         Pm["clav"][s] = pose["clav_" + s]; Pm["hand_chest"][s] = Vector(pose["hand_" + s])
         ax, ay, az, w = pose["habs_" + s]; Pm["hand_abs"][s] = Vector((ax * sg, ay, az)); Pm["hand_w"][s] = w   # mesh space: a point of the board or the ground
         Pm["pole"][s] = Vector(pose["elb_" + s]); Pm["roll"][s] = pose["roll_" + s]; Pm["flex"][s] = pose["flex_" + s]
-        c = pose["curl_" + s]; Pm["fingers"][s] = (c, c * 1.2, c * 0.8)
+        c = pose["curl_" + s]; Pm["fingers"][s] = (c, c * 1.2, c * 0.8); Pm.setdefault("thumb", {})[s] = pose["thumb_" + s]
         qf, qb, ank = foot_set(shoe, pose["foot_" + s], deck, pose["slope_" + s])
         Pm["ankle"][s] = Vector((ank.x * sg, ank.y, ank.z)); Pm["kpole"][s] = Vector(pose["knee_" + s])
         Pm["foot_q"][s] = qf; Pm["ball_q"][s] = qb; Pm["foot_rel"][s] = pose["frel_" + s]
@@ -232,7 +237,55 @@ def carry_keys(name, j):
     return (CA.pick_loc(CA.PICK_T), CA.pick_rot(CA.PICK_T)), True
 
 
-def is_right_hand(d): return d == "hand_r" or (d.endswith("_r") and d.split("_")[0] in DR.FINGERS)
+def is_right_hand(d): return is_hand(d, "r")
+
+
+def is_hand(d, s): return d == "hand_" + s or (d.endswith("_" + s) and d.split("_")[0] in DR.FINGERS)
+
+
+GRIP_GAP = (-0.5, 2.5)               # cm: 0.2.0, at the held Christ Air her finger tips over the grip, her thumb tip under the bottom
+
+
+def christ_grip(rig, j):
+    """0.2.0: where her left finger tips (index .. pinky) and thumb tip lie against the held board at frame j of the Christ clip:
+    {name: (gap, inside)} with gap = cm over the deck top (fingers) or under the deck bottom (thumb) at that spot of the model, inside
+    = over the board's outline past the held (toe-side) edge. The edge sits in the web of her hand: fingers on one face, thumb on the
+    other."""
+    from deadsk8 import ride as RI
+    r, loc = RD.deck_tf(RD.deck_of("Christ", j)); ax = RI.rot_axes(r); res = {}
+    for f in ("index", "middle", "ring", "pinky", "thumb"):
+        v = rig.arm.pose.bones["%s_03_l" % f].tail
+        b = (v.x - loc[0], -v.y - loc[1], v.z + SEAT_CM - loc[2])                  # rig -> the board's frame -> the model's
+        q = [sum(ax[i][k] * b[k] for k in range(3)) for i in range(3)]
+        y = max(min(q[1] / 100.0, M.HALF_W), -M.HALF_W)
+        top, bot = M.deck_z(q[0] / 100.0, y) * 100.0, M.deck_bottom(q[0] / 100.0, y) * 100.0
+        res[f] = ((bot - q[2]) if f == "thumb" else (q[2] - top), RD.on_deck(q[0], q[1]))
+    return res
+
+
+def christ_checks(rig, body, sides, board, frame0, shoe, out, bad):
+    """0.2.0: in the Christ clip her left wrist on the board's wrist point (rider.christ_wrist) where the keys hold it (weight 1),
+    and the board (placed as Deck Pose has it) clear of her body, the left hand left out, in the frames her feet are off it."""
+    sc = bpy.context.scene; hand = [is_hand(d, "l") for d in sides["dom"]]; DR_dom[:] = sides["dom"]
+    s0 = PO.clip_start("Christ"); tag = "shoe %.1f/%.0f Christ" % (shoe.ratio, shoe.L if not shoe.fall else 0.0)
+    wr, cl = 0.0, 99.0
+    for j, p in enumerate(RD.christ_clip()):
+        sc.frame_set(frame0 + s0 + j)
+        if p["habs_l"][3] >= 1.0 - 1e-6:
+            w = rig.arm.pose.bones["hand_l"].head; d = (Vector((w.x, w.y, w.z)) - Vector(p["habs_l"][:3])).length; wr = max(wr, d)
+            if d > WRIST_TOL: bad.append("%s frame %d: the left wrist is %.1f cm from the board" % (tag, j, d))
+        if any(RD.standing(p, s) == "deck" for s in "lr"): continue      # her feet on it: check_board has them (a shoe's sole between)
+        place_board(board, RD.deck_of("Christ", j)); bpy.context.view_layer.update()
+        who = []; c = board_clear(board, body, hand, DR.skin(body), who); cl = min(cl, c)
+        if c < -BOARD_TOL: bad.append("%s frame %d: %s by %.1f cm" % (tag, j, who[0], -c))
+    place_board(board, None)
+    out["christ_wrist"] = wr; out["christ_clear"] = cl
+    mid = (PO.clip_frames("Christ") - 1) // 2; sc.frame_set(frame0 + s0 + mid)
+    for f, (gap, inside) in christ_grip(rig, mid).items():
+        lo, hi = out.get("christ_grip", (99.0, -99.0)); out["christ_grip"] = (min(lo, gap), max(hi, gap))
+        if not (inside and GRIP_GAP[0] <= gap <= GRIP_GAP[1]):
+            bad.append("%s held: the %s tip is %.1f cm off the board's %s face%s" % (tag, f, gap, "bottom" if f == "thumb" else "top",
+                                                                                     "" if inside else ", outside its edge"))
 
 
 def board_clear(board, body, hand, pts, who=None):
@@ -301,6 +354,7 @@ def checks(rig, body, acts, dom, decks, board):
         out["grab_reach"] = grab_reach(rig, i * PO.BLOCK); out["raise"] = shoe.raise_z
         if (ratio, lift) == (0.0, 0.0):
             mf = {}; manual_feet(body, sides, i * PO.BLOCK, shoe, decks, mf, bad); res["manual feet"] = mf
+        christ_checks(rig, body, sides, board, i * PO.BLOCK, shoe, out, bad)
         # a heel raises her body, the board stays: the hand ends that much higher
         if out["grab_reach"] > GRAB_REACH + shoe.raise_z: bad.append("shoe %.1f/%.0f: the grab's wrist is %.1f cm from the edge" % (ratio, lift, out["grab_reach"]))
         res["shoe %.1f/%.0f" % (ratio, lift)] = out
@@ -447,6 +501,21 @@ def sheets(rig, body, acts, out, sides, board):
     use(rig, acts["Ride"]); s0 = 0                         # barefoot block
     st = PO.clip_start
     stance = s0 + st("Lean") + 10
+    # 0.2.0: the Christ Air: in (0..6), held (6), out (6..12) from the front (toe side), the nose, behind her and the tail; a high view;
+    # close at the hand on the held board from the front and behind; the held cross at the highest heel
+    n = PO.clip_frames("Christ"); fr = (0, 2, 3, 4, 5, 6, 8, 10, 12); c0 = s0 + st("Christ"); ct = (0.0, 0.0, 0.85)
+    dk = lambda f: RD.deck_of("Christ", f)
+    files = []
+    for az, el in ((0, 10), (90, 10), (180, 10), (-90, 10), (-40, 35)):
+        files += [shot("christ_%02d_%03d" % (f, az % 360), c0 + f, az, el=el, dist=3.4, tgt=ct, deck=dk(f)) for f in fr]
+    wr = RD.christ_wrist(n // 2); hc = (wr[0] / 100.0 + 0.08, wr[1] / 100.0, wr[2] / 100.0)          # the rig in Blender, m
+    files += [shot("christ_hand_%03d" % az, c0 + n // 2, az, el=8, dist=1.0, tgt=hc, lens=50, deck=dk(n // 2)) for az in (0, 60, 180, 120)]
+    hi = PO.shoe(1.0, 12.0) * PO.BLOCK + c0
+    files += [shot("christ_heel_%02d_%03d" % (f, az), hi + f, az, el=el, dist=d, tgt=t, deck=dk(f))
+              for az, el, d, t in ((0, 10, 3.4, ct), (-150, 25, 1.6, (0.0, 0.0, 0.3))) for f in (3, 4, 6)]
+    made.append(os.path.join(out, "christ.png")); sheet(files, len(fr), made[-1])
+    if CHRIST_ONLY:
+        print("RIDER SHEETS " + " ".join(made)); bpy.data.objects.remove(ground, do_unlink=True); return
     if not NEW_ONLY:
         # azimuth: 0 = camera in front of her (-Y, the toe side), 90 = at the nose (+X), 180 behind her (heel side)
         files = [shot("stance_%03d" % az, stance, az) for az in range(0, 360, 45)]
@@ -500,7 +569,7 @@ def sheets(rig, body, acts, out, sides, board):
     for o in props.values(): bpy.data.objects.remove(o, do_unlink=True)
 
     # stage 3: the crouch levels, the ollie and the landings, each trick with the board in its pose
-    for name in () if NEW_ONLY else ("Kickflip", "Heelflip", "Shove", "Grab"):
+    for name in () if NEW_ONLY else ("Kickflip", "Heelflip", "Shove", "Grab"):     # (the Christ Air has its own sheet above)
         n = PO.clip_frames(name); fr = sorted({round(k * (n - 1) / 6.0) for k in range(7)})
         files = [shot("%s_%02d_front" % (name.lower(), f), s0 + st(name) + f, 0, deck=RD.deck_of(name, f)) for f in fr]
         files += [shot("%s_%02d_high" % (name.lower(), f), s0 + st(name) + f, 140, el=35, deck=RD.deck_of(name, f)) for f in fr]

@@ -112,12 +112,16 @@ class Rig:
             pb.keyframe_insert("rotation_quaternion", frame=f)
             if name == "pelvis": pb.location = basis.to_translation(); pb.keyframe_insert("location", frame=f)
         for s in "lr":
-            c = P["fingers"][s]
+            c = P["fingers"][s]; tc, ty, tx = P.get("thumb", {}).get(s, (0.0, 0.0, 0.0))
             for fi, fn in enumerate(FINGERS):
                 k = 0.45 if fn == "thumb" else 1.0; spread = (fi - 1.5) * 1.5; close = 0.0 if fn == "thumb" else (fi - 1.5) * 2.5   # the rest pose fans the fingers wide
                 for j in range(3):
                     pb = self.pbs["%s_%02d_%s" % (fn, j + 1, s)]
-                    pb.rotation_quaternion = Quaternion((0, 0, 1), math.radians(k * (c[j] + spread))) @ Quaternion((0, 1, 0), math.radians(close if j == 0 else 0.0))
+                    q = Quaternion((0, 0, 1), math.radians(k * (c[j] + spread))) @ Quaternion((0, 1, 0), math.radians(close if j == 0 else 0.0))
+                    if fn == "thumb":       # DeadSk8 0.2.0: the thumb's own curl on top, and at its root a turn about local y and x
+                        q = q @ Quaternion((0, 0, 1), math.radians(tc))
+                        if j == 0: q = Quaternion((0, 1, 0), math.radians(ty)) @ Quaternion((1, 0, 0), math.radians(tx)) @ q
+                    pb.rotation_quaternion = q
                     pb.keyframe_insert("rotation_quaternion", frame=f)
         return res
 

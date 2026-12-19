@@ -9,12 +9,13 @@ BPI_AltUIMod and BPI_AltUIModFigure and answers AltUI with its defaults (Jodi: k
 picture, the default grip); SG_DeadSk8's keys; AltUI's two tables on AltUI's row structs with exactly ui.py's rows, cell by cell;
 the board starts without a look (LookRev -1, LookFig "?"). Stage 5: carry.kit_cases() (key on the caller, tables on the board), the
 spot loads, the three new animations (lengths, skeleton, no curves). Stage 7: sound.kit_cases() on the board; the waves and their
-attenuation load; SoundVol 1 on the board, the caller and the save game; Get AltUI Value Volume 1."""
+attenuation load; SoundVol 1 on the board, the caller and the save game; Get AltUI Value Volume 1. 0.2.0 task 7b: stamp.kit_cases() on
+the board (BOARD_FUNCS) and the caller; W_DS_Stamp and the word textures load; the stamp's settings' defaults answer AltUI."""
 import collections, os, re, sys
 import unreal
 W = os.environ.get("DEADSK8_DEV") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(W, "scripts"), os.path.join(os.environ["ALTUI_DEV"], "tests", "editor"), os.path.join(os.environ["ALTUI_DEV"], "assets", "gen")]
-from deadsk8 import names, ride as R, pose as P, look as L, ui as UI, carry as C, sound as SN, spots as SPT
+from deadsk8 import names, ride as R, pose as P, look as L, ui as UI, carry as C, sound as SN, spots as SPT, settings as ST, stamp as SM
 import modui as MU
 from deadsk8.anims import CURVES
 from edtest_lib import report, expect, run
@@ -79,7 +80,7 @@ def cell(raw, want):
     """An exported table cell in the type of the expected value (as EvilHoney's UI kit test)."""
     s = str(raw)
     if isinstance(want, bool): return s.lower() == "true"
-    if isinstance(want, int): return int(s)
+    if isinstance(want, int): return int(float(s)) if float(s) == int(float(s)) else float(s)   # a float column (Min) given as int
     if isinstance(want, float): return round(float(s), 4)
     m = LOC.match(s)
     if m: return m.group(1) if m.group(1) is not None else m.group(2)
@@ -105,15 +106,23 @@ def look_checks(caller, board):
     report("caller implements BPI_AltUIModFigure", sl.does_implement_interface(caller, unreal.load_class(None, MU.FIGURE_INTERFACE_CLASS)))
     expect("Get AltUI Key " + UI.CALL_KEY, key_name(one(call_pure(caller, MU.GET_KEY, (unreal.Name(UI.CALL_KEY),)))), "J")
     expect("Get AltUI Value LikeJodi (Jodi)", round(one(call_pure(caller, MU.GET_VALUE, (unreal.Name(UI.LIKE_JODI),))), 3), UI.like_jodi_value("", {}))
-    for k in (UI.LIKE_JODI, UI.PICTURE, UI.GRIP, UI.CALL_KEY):
+    for k in UI.KEYS[1:]:                                # 0.2.0: every board key is a Key field
+        expect("Get AltUI Key " + k, key_name(one(call_pure(caller, MU.GET_KEY, (unreal.Name(k),)))), UI.DISPLAY[UI.KEY_DEFAULT[k]])
+    for k in (UI.LIKE_JODI, UI.PICTURE, UI.GRIP, UI.CALL_KEY, UI.TEAR, UI.HURT):
         expect("Get AltUI Greyed %s (Jodi)" % k, bool(one(call_pure(caller, MU.GET_GREYED, (unreal.Name(k),)))), UI.greyed(k, "", {}))
     expect("Get AltUI Text Deck (Jodi)", str(one(call_pure(caller, MU.GET_TEXT, (unreal.Name(UI.PICTURE),)))), "")
+    call_pure(caller, "Help Texts", ())                # 0.2.0: Load Settings builds them in the game (keys bound); here directly
     for k, t in UI.HELP_TEXT.items():                    # play test 2: the tab "Controls"
         expect("Get AltUI Text " + k, str(one(call_pure(caller, MU.GET_TEXT, (unreal.Name(k),)))), t)
     c = one(call_pure(caller, MU.GET_COLOR, (unreal.Name(UI.GRIP),)))
     expect("Get AltUI Color Grip (Jodi)", tuple(round(v, 4) for v in (c.r, c.g, c.b)), tuple(round(v, 4) for v in L.GRIP_DEFAULT))
     sg = unreal.get_default_object(unreal.load_class(None, names.SG_CLASS))
     expect("save game key", key_name(prop(sg, "CallKey")), "J")
+    for k in UI.KEYS[1:]: expect("save game key " + k, key_name(prop(sg, k)), UI.DISPLAY[UI.KEY_DEFAULT[k]])     # 0.2.0: old saves load these
+    expect("save game options", (round(float(prop(sg, UI.TOP)), 3), round(float(prop(sg, UI.TURN)), 3)) + tuple(bool(prop(sg, v)) for _, v, _, _ in UI.TOGGLES),
+           (ST.TOP_MS_DEFAULT, ST.TURN_PCT_DEFAULT) + tuple(d for _, _, _, d in UI.TOGGLES))
+    expect("save game camera zoom", round(float(prop(sg, UI.CAM_ZOOM)), 3), ST.CAM_ZOOM_DEFAULT)      # 2026-12-18: old saves load 1.0
+    expect("board camera defaults", (bool(prop(board, "CamFollowOn")), round(float(prop(board, UI.CAM_ZOOM)), 3)), (True, ST.CAM_ZOOM_DEFAULT))
     # play test 3: the panel key is no setting: not in the save game; the caller keeps F6, live only with the diag file
     expect("save game has no panel key", _has(sg, "DiagKey"), False)
     expect("caller panel key / allowed", (key_name(prop(caller, UI.DIAG_KEY)), bool(prop(caller, "DiagAllowed"))), ("F6", False))
@@ -160,6 +169,31 @@ def spot_checks(caller, board):
     expect("board starts not racked", (bool(prop(board, "Racked")), bool(prop(board, "LookFixed")), bool(prop(board, "FromSpot"))), (False, False, False))
 
 
+def stamp_checks(board, caller):
+    """0.2.0 task 7b: the stamp's kernel on the board and the caller, exact for ints; its widget and textures; its settings."""
+    bad = []; n = 0
+    for fn, args, want in SM.kit_cases():
+        got = one(call_pure(board if fn in SM.BOARD_FUNCS else caller, fn, tuple(_arg(a) for a in args))); n += 1
+        ok = (got == want) if isinstance(want, int) and not isinstance(want, bool) else _same(got, want, fn)
+        if not ok: bad.append("%s%r -> %s, want %r" % (fn, args, _show(got), want))
+    for i, b in enumerate(bad[:20]): unreal.log_warning("EDTEST info stamp deviation %02d %s" % (i + 1, b))
+    unreal.log_warning("EDTEST info stamp cases run %d, deviations %d" % (n, len(bad)))
+    expect("stamp cases wrong", len(bad), 0)
+    report("W_DS_Stamp loads", unreal.load_class(None, names.STAMP_CLASS) is not None)
+    for p in names.STAMP_TEX:
+        t = unreal.load_asset(p); report(p.rsplit("/", 1)[1] + " loads", t is not None and t.blueprint_get_size_y() == SM.TEX_H)
+    expect("board stamp count", (int(prop(board, "StampSeq")), int(prop(board, "StampWords"))), (0, 0))
+    expect("Get AltUI Value stamp (on, size, top)", tuple(round(one(call_pure(caller, MU.GET_VALUE, (unreal.Name(k),))), 3)
+                                                         for k in (UI.STAMP_ON, UI.STAMP_SIZE, UI.STAMP_TOP)),
+           (1.0 if SM.ON_DEFAULT else 0.0, SM.SIZE_DEFAULT, SM.TOP_DEFAULT))
+    c = one(call_pure(caller, MU.GET_COLOR, (unreal.Name(UI.STAMP_COLOR),)))
+    expect("Get AltUI Color StampColor", tuple(round(v, 4) for v in (c.r, c.g, c.b)), SM.COLOR)
+    for k in UI.STAMP_KEYS: expect("Get AltUI Greyed %s (Jodi)" % k, bool(one(call_pure(caller, MU.GET_GREYED, (unreal.Name(k),)))), False)
+    sg = unreal.get_default_object(unreal.load_class(None, names.SG_CLASS))
+    expect("save game stamp", (bool(prop(sg, UI.STAMP_ON)), round(float(prop(sg, UI.STAMP_SIZE)), 3), round(float(prop(sg, UI.STAMP_TOP)), 3)),
+           (SM.ON_DEFAULT, SM.SIZE_DEFAULT, SM.TOP_DEFAULT))
+
+
 def main():
     cls = unreal.load_class(None, names.BOARD_CLASS); report("BP_DS_Board loads", cls is not None)
     cdo = unreal.get_default_object(cls)
@@ -188,6 +222,7 @@ def main():
     anim_checks()
     sound_checks(cdo, caller)
     spot_checks(caller, cdo)
+    stamp_checks(cdo, caller)
 
 
 def sound_checks(board, caller):

@@ -116,6 +116,37 @@ class TrickTest(unittest.TestCase):
 
     def test_no_trick_is_done(self): self.assertTrue(R.trick_done(R.NO_TRICK, 0.0))
 
+    def test_christ_air_holds_while_held(self):
+        """0.2.0: held at CHRIST_IN (the middle) while its key is held, then CHRIST_OUT back; done only after the way out."""
+        t = 0.0
+        for _ in range(100): t = R.trick_step(R.CHRIST, t, True, 0.01)
+        self.assertAlmostEqual(t, R.CHRIST_IN); self.assertAlmostEqual(R.trick_phase(R.CHRIST, t), 0.5)
+        self.assertFalse(R.trick_done(R.CHRIST, t))
+        for _ in range(int(round(R.CHRIST_OUT / 0.01)) - 1): t = R.trick_step(R.CHRIST, t, False, 0.01)
+        self.assertFalse(R.trick_done(R.CHRIST, t))
+        t = R.trick_step(R.CHRIST, t, False, 0.011); self.assertTrue(R.trick_done(R.CHRIST, t))
+        self.assertEqual(R.TRICK_NAMES[R.CHRIST], "christ air")
+
+    def test_christ_air_board_path(self):
+        """Under her feet at both ends, at the wrist point held out at the middle (the nose up), the wrist point on christ_wrist
+        all the way (the hand holds the same spot of the board), the way out symmetric to the way in."""
+        def wrist(ph):
+            x, y, z = R.rot_axes(R.deck_rot(R.CHRIST, ph, R.POP_T, False)); w = R.CHRIST_WRIST
+            return R.vadd(R.vadd(R.vadd(R.vmul(x, w[0]), R.vmul(y, w[1])), R.vmul(z, w[2])), R.deck_loc(R.CHRIST, ph, R.POP_T))
+        for ph in (0.0, 1.0):
+            self.assertTrue(close(R.deck_loc(R.CHRIST, ph, R.POP_T), (0.0, 0.0, 0.0), 1e-9), ph)
+            self.assertTrue(close(R.deck_rot(R.CHRIST, ph, R.POP_T, False), (0.0, 0.0, 0.0), 1e-9), ph)
+        self.assertTrue(close(wrist(0.5), R.CHRIST_HOLD, 1e-6))
+        self.assertTrue(close(R.deck_rot(R.CHRIST, 0.5, R.POP_T, False), R.CHRIST_ROT, 1e-9))
+        self.assertGreater(R.rot_axes(R.CHRIST_ROT)[0][2], 0.95)                         # the nose up
+        for ph in (0.1, 0.2, 0.3, 0.4):
+            self.assertTrue(close(wrist(ph), R.christ_wrist(ph), 1e-6), ph)
+            self.assertTrue(close(R.deck_loc(R.CHRIST, ph, R.POP_T), R.deck_loc(R.CHRIST, 1.0 - ph, R.POP_T), 1e-6), ph)
+        # till the grab the board only rises towards her hand (no turn); flipped it turns round its own up only
+        self.assertTrue(close(R.deck_loc(R.CHRIST, R.CHRIST_GRAB / 2.0, R.POP_T), (0.0, 0.0, R.CHRIST_LIFT), 1e-9))
+        a = R.rot_axes(R.deck_rot(R.CHRIST, 0.4, R.POP_T, False)); b = R.rot_axes(R.deck_rot(R.CHRIST, 0.4, R.POP_T, True))
+        self.assertTrue(close(b[0], R.vmul(a[0], -1.0), 1e-6) and close(b[2], a[2], 1e-6))
+
     def test_deck_rest_at_both_ends(self):
         for k in (R.KICKFLIP, R.HEELFLIP, R.SHOVE_IT, R.GRAB):
             self.assertTrue(close(R.deck_loc(k, 0.0, R.POP_T), (0.0, 0.0, 0.0), 1e-9), k)
@@ -205,6 +236,59 @@ class ThrowLiftTest(unittest.TestCase):
             self.assertEqual(R.throw_lift(True, dz, self.HH), self.floor(), dz)
 
 
+class FallHurtTest(unittest.TestCase):
+    """0.2.0 Task 5: the share of her maximum health a fall costs (Falls hurt Jodi)."""
+    def test_values(self):
+        self.assertEqual((R.FALL_HURT_STUMBLE, R.FALL_HURT_MIN, R.FALL_HURT_MAX), (0.03, 0.08, 0.25))
+
+    def test_no_crash_costs_nothing(self):
+        for s in (0.0, 900.0, 3000.0): self.assertEqual(R.fall_hurt(0, s), 0.0)
+
+    def test_stumble_is_flat(self):
+        for s in (0.0, R.WALL_FALL, 599.0, 2000.0): self.assertEqual(R.fall_hurt(1, s), R.FALL_HURT_STUMBLE)
+
+    def test_hard_fall_grows_with_the_speed(self):
+        self.assertAlmostEqual(R.fall_hurt(2, R.HARD_FALL), R.FALL_HURT_MIN)
+        self.assertAlmostEqual(R.fall_hurt(2, R.PUSH_TOP), R.FALL_HURT_MAX)
+        self.assertAlmostEqual(R.fall_hurt(2, 5000.0), R.FALL_HURT_MAX)
+        self.assertAlmostEqual(R.fall_hurt(2, 0.0), R.FALL_HURT_MIN)          # clamped below HARD_FALL
+        mid = (R.HARD_FALL + R.PUSH_TOP) / 2.0
+        self.assertAlmostEqual(R.fall_hurt(2, mid), (R.FALL_HURT_MIN + R.FALL_HURT_MAX) / 2.0)
+        self.assertAlmostEqual(R.fall_hurt(2, -R.PUSH_TOP), R.FALL_HURT_MAX)   # speed as a size
+
+
+class RagUpTest(unittest.TestCase):
+    """0.2.0 Task 6: when her ragdoll gets up (the game's get-up): lying at least RAG_MIN, then once her pelvis is slower than
+    RAG_REST and the game's Can I Stand says yes; after RAG_MAX in any case (never stuck lying)."""
+    def test_never_before_rag_min(self):
+        self.assertFalse(R.rag_up(R.RAG_MIN - 0.01, 0.0, True))
+
+    def test_rests_and_can_stand(self):
+        self.assertTrue(R.rag_up(R.RAG_MIN, 0.0, True))
+        self.assertFalse(R.rag_up(R.RAG_MIN + 1.0, R.RAG_REST + 1.0, True))   # still sliding
+        self.assertFalse(R.rag_up(R.RAG_MIN + 1.0, 0.0, False))               # no room to stand
+
+    def test_rag_max_in_any_case(self):
+        self.assertTrue(R.rag_up(R.RAG_MAX, 500.0, False))
+        self.assertLess(R.RAG_MIN, R.RAG_MAX)
+
+
+class RagTryTest(unittest.TestCase):
+    """Review fix: when to try the get-up (Update Actor Location for Ragdoll, then the game's Can I Stand): lying still after RAG_MIN,
+    or RAG_MAX reached."""
+    def test_try(self):
+        self.assertFalse(R.rag_try(R.RAG_MIN - 0.01, 0.0))
+        self.assertTrue(R.rag_try(R.RAG_MIN, 0.0))
+        self.assertFalse(R.rag_try(R.RAG_MIN + 1.0, R.RAG_REST))
+        self.assertTrue(R.rag_try(R.RAG_MAX, 900.0))
+
+    def test_up_needs_the_try(self):
+        for t in (0.0, 1.0, R.RAG_MIN, 3.0, R.RAG_MAX):
+            for ps in (0.0, R.RAG_REST + 5.0):
+                for cs in (False, True):
+                    if R.rag_up(t, ps, cs): self.assertTrue(R.rag_try(t, ps))
+
+
 class KitCasesTest(unittest.TestCase):
     def test_every_function_has_cases(self):
         cases = R.kit_cases()
@@ -217,3 +301,21 @@ class KitCasesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TopSpeedTest(unittest.TestCase):
+    """2026-12-19: the slider "Top speed" (board TopSpeed): pushing stops at top; below CRUISE the quick push ends there; followers
+    want at most top + AP_BAND."""
+    def test_push_stops_at_top(self):
+        for top in (600.0, 1000.0, 1800.0, 2500.0):
+            self.assertLess(R.speed(top, 1.0, 0.0, 0.0, 0.1, top), top)                       # no push at the top
+            self.assertGreater(R.speed(top - 50.0, 1.0, 0.0, 0.0, 0.1, top), top - 50.0)     # still pushing below it
+    def test_low_top_ends_the_quick_push(self):
+        self.assertAlmostEqual(R.speed(500.0, 1.0, 0.0, 0.0, 0.1, 800.0), 500.0 + (R.PUSH_ACC - R.ROLL_DEC) * 0.1)
+        self.assertLess(R.speed(800.0, 1.0, 0.0, 0.0, 0.1, 800.0), 800.0)
+    def test_default_is_push_top(self):
+        for s in (0.0, 999.0, 1500.0, 1800.0):
+            self.assertEqual(R.speed(s, 1.0, 0.0, 0.0, 0.1), R.speed(s, 1.0, 0.0, 0.0, 0.1, R.PUSH_TOP))
+    def test_follower_wants_at_most_top(self):
+        w = R.ap_want((0.0, 0.0, 0.0), (5000.0, 0.0, 0.0), (1.0, 0.0, 0.0), 1800.0, 700.0)
+        self.assertEqual(w, 700.0 + R.AP_BAND)

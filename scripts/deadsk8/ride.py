@@ -50,13 +50,24 @@ POP_T = 6.0 / 30.0      # s of the pop: the nose rises about the back foot and c
 POP_PITCH = 18.0        # deg of the nose at the pop's peak
 POP_PIVOT = (-20.0, 0.0, _B.SEAT[2] * 100.0)   # cm, board frame: the back foot on the deck top, the pop pitches about it
 FLIP_PIVOT = (0.0, 0.0, 6.0)                    # cm: the flips and the shove-it turn about the board's middle
-NO_TRICK, KICKFLIP, HEELFLIP, SHOVE_IT, GRAB = 0, 1, 2, 3, 4
-TRICK_NAMES = ["none", "kickflip", "heelflip", "shove-it", "grab"]
+NO_TRICK, KICKFLIP, HEELFLIP, SHOVE_IT, GRAB, CHRIST = 0, 1, 2, 3, 4, 5
+TRICK_NAMES = ["none", "kickflip", "heelflip", "shove-it", "grab", "christ air"]
 FLIP_T = 11.0 / 30.0    # s of a kickflip or heelflip (the rider's clip is as long; whole frames at pose.FPS). The pop and a flip
                         # take 0.57 s of the 0.7 s a full ollie flies: a flip wants a full charge and a quick press
 SHOVE_T = 11.0 / 30.0   # s of a shove-it
 GRAB_IN = 6.0 / 30.0    # s the grab reaches in; it holds there while the trick key is held ...
 GRAB_OUT = 6.0 / 30.0   # ... and lets go in this
+# 0.2.0: the Christ Air (its own key, held like the grab): her front hand takes the board off her feet at the toe-side edge and
+# stretches it out to her side (the nose up), the other arm to the other side, the legs hang down; let go, the board comes back
+CHRIST_IN = 6.0 / 30.0      # s the board takes from under her feet into her outstretched hand; held there while the key is held ...
+CHRIST_OUT = 6.0 / 30.0     # ... and back under her feet in this
+CHRIST_GRAB = 0.5           # share of the way in (and from the end of the way out) the hand needs to reach the board (it rises with her knees)
+CHRIST_LIFT = 37.0          # cm the board rises towards her hand till then
+CHRIST_WRIST = (0.0, _M.HALF_W * 100.0 + 2.6, _M.TOP_Z * 100.0)   # cm, the model's frame: her wrist just outside the toe-side edge's
+                                                                    # middle, level with the top: palm and fingers on the grip, thumb round the edge
+CHRIST_HOLD = (53.0, -7.0, 138.0)       # cm, the board's frame: that wrist with her arm stretched out to her left (the nose side)
+CHRIST_ROT = (-90.0, 80.0, 0.0)         # the model's rotator held out: the nose up (a little outwards), the toe edge towards her
+CHRIST_FWD = 44.0           # cm the wrist's way out bows ahead of her (to her toe side): the board passes in front of her knees
 CATCH = 0.75            # share of a flip's or shove-it's time by which the board has turned and is back down: her feet catch it
 FLIP_LIFT = 10.0        # cm the board rises towards her tucked feet in the middle of a flip ...
 SHOVE_LIFT = 6.0        # ... of a shove-it ...
@@ -125,6 +136,7 @@ HOLD_NAMES = ["none", "manual", "nose manual", "slide nose up", "slide tail up"]
 MANUAL_PITCH = 11.0     # deg: a manual tips the model onto the back wheels (a nose manual onto the front wheels)
 # ---- stage 6: the autopilot of a follower's board (no key is read: it sets the board's inputs InThr, InBrk, InSteer, PopNow, TrickQ)
 AP_VEL_RATE = 4.0       # VInterpTo speed of the target's velocity (its change of place over the tick, smoothed)
+AP_H_RATE = 4.0         # 1/s: smoothing of the target's energy height (ap_th; 2026-12-18: a follower rides the halfpipe as high as she does)
 AP_TVEL_MAX = 3000.0    # cm/s: a faster change of place (a teleport) counts as this
 AP_YAW_SPEED = 150.0    # cm/s: a target moving at least this fast turns the place by its course, slower by its yaw
 AP_TURN_R = 1500.0      # cm: farther from its place the board heads for the place ...
@@ -243,10 +255,11 @@ def _map_range_clamped(v, a, b, c, d): return c + (d - c) * _clamp((v - a) / (b 
 
 
 # ---- the kernel
-def speed(s, thr, brk, fz, dt):
+def speed(s, thr, brk, fz, dt, top=PUSH_TOP):
     """Speed along the heading (negative: rolling backwards). fz: the heading's z (uphill > 0). Push while W is held: PUSH_ACC below
-    CRUISE, PUSH_SLOW from there up to PUSH_TOP; gravity along the slope, then brake and rolling resistance towards 0 without crossing it."""
-    push = (PUSH_ACC if s < CRUISE else (PUSH_SLOW if s < PUSH_TOP else 0.0)) if thr > 0.5 else 0.0
+    CRUISE, PUSH_SLOW from there up to top; gravity along the slope, then brake and rolling resistance towards 0 without crossing it.
+    2026-12-19: top is the board's TopSpeed (slider "Top speed", default PUSH_TOP); below CRUISE the quick push ends at top."""
+    push = (PUSH_ACC if s < min(CRUISE, top) else (PUSH_SLOW if s < top else 0.0)) if thr > 0.5 else 0.0
     s1 = s + (fz * -G + push) * dt
     return _finterp_const(s1, 0.0, dt, ROLL_DEC + brk * BRAKE_DEC)
 
@@ -318,6 +331,54 @@ def throw_lift(hit, ceil_dz, hh):
     return max(hh + EXIT_LIFT_CM, min(THROW_LIFT, ceil_dz - hh) if hit else THROW_LIFT)
 
 
+# 2026-12-19 (play test: after a hard fall on a ramp she lay half inside it): A_DS_Fall lies her down on level ground at her feet; on a
+# slope her mesh is tilted onto the ground under her (its up to the ground's normal, about her mesh origin on the ground) with this
+# weight over the clip's time: in while she goes down (frames 4-12), full while she lies, out while she sits up (38-50, rider.FALL_KEYS)
+FALL_TILT_IN = (4 / 30.0, 12 / 30.0)
+FALL_TILT_OUT = (38 / 30.0, 50 / 30.0)
+FALL_TILT_END = FALL_TILT_OUT[1]
+FALL_TILT_MAX_DEG = 50.0    # steeper ground (a wall, a bowl's top) is not lain on: no tilt
+FALL_TILT_TRACE = 250.0     # cm below her capsule centre
+
+
+def _ramp(t, a, b): return _clamp((t - a) / (b - a), 0.0, 1.0)
+
+
+def fall_tilt_w(t):
+    """The tilt's weight at t s into the hard fall."""
+    return _ramp(t, *FALL_TILT_IN) * (1.0 - _ramp(t, *FALL_TILT_OUT))
+
+
+# 0.2.0: Falls hurt Jodi (the game's Got Hurt; Damage tears clothes sets the game's Allow Scars for that one call)
+FALL_HURT_STUMBLE = 0.03    # share of her maximum health a stumble costs
+FALL_HURT_MIN = 0.08        # a hard fall at HARD_FALL ...
+FALL_HURT_MAX = 0.25        # ... up to this at PUSH_TOP and faster
+
+
+def fall_hurt(kind, s):
+    """The share of her maximum health a fall costs: 0 without a crash (kind 0), FALL_HURT_STUMBLE for a stumble (1), for a hard
+    fall (2) linear by the impact speed |s| from FALL_HURT_MIN at HARD_FALL to FALL_HURT_MAX at PUSH_TOP (clamped)."""
+    if kind == 2: return _map_range_clamped(abs(s), HARD_FALL, PUSH_TOP, FALL_HURT_MIN, FALL_HURT_MAX)
+    return FALL_HURT_STUMBLE if kind == 1 else 0.0
+
+
+# 0.2.0: Ragdoll on hard falls: she lies as the game's ragdoll, then gets up through the game's get-up
+RAG_MIN = 1.5               # s she lies at least
+RAG_REST = 40.0             # cm/s: her pelvis slower than this counts as lying still
+RAG_MAX = 6.0               # s: she gets up after this in any case (never stuck lying)
+
+
+def rag_try(t, pelvis_speed):
+    """Whether to try the get-up now (the board then puts her capsule on the floor under her pelvis, Update Actor Location for
+    Ragdoll, and asks the game's Can I Stand): lying for t >= RAG_MIN and still (pelvis slower than RAG_REST), or RAG_MAX reached."""
+    return t >= RAG_MAX or (t >= RAG_MIN and pelvis_speed < RAG_REST)
+
+
+def rag_up(t, pelvis_speed, can_stand):
+    """Whether her ragdoll gets up now (after a try): still with room to stand (Can I Stand), or lying RAG_MAX already."""
+    return t >= RAG_MAX or (rag_try(t, pelvis_speed) and can_stand)
+
+
 # ---- stage 3
 def charge(c, held, ground, dt):
     """The pop's charge in s: grows while the key is held on the ground, up to CHARGE_FULL; else 0 (read it before, at the release)."""
@@ -347,13 +408,16 @@ def trick_len(kind):
     if kind == KICKFLIP or kind == HEELFLIP: return FLIP_T
     if kind == SHOVE_IT: return SHOVE_T
     if kind == GRAB: return GRAB_IN + GRAB_OUT
+    if kind == CHRIST: return CHRIST_IN + CHRIST_OUT
     return 0.0
 
 
 def trick_step(kind, t, held, dt):
-    """The trick's time on: a grab stops at GRAB_IN while the key is held (once let go it runs out)."""
+    """The trick's time on: a grab stops at GRAB_IN, a Christ Air at CHRIST_IN while its key is held (once let go it runs out)."""
     t1 = t + dt
-    return min(t1, GRAB_IN) if (kind == GRAB and held and t <= GRAB_IN) else t1
+    if kind == GRAB and held and t <= GRAB_IN: return min(t1, GRAB_IN)
+    if kind == CHRIST and held and t <= CHRIST_IN: return min(t1, CHRIST_IN)
+    return t1
 
 
 def trick_done(kind, t): return t >= trick_len(kind)
@@ -369,13 +433,39 @@ def _ease(p):
 def _arc(p): return math.sin(math.pi * _clamp(p, 0.0, 1.0))
 
 
+def christ_in(phase):
+    """0 .. 1: how far the Christ Air's board is on its way into her hand (up to phase 0.5, the held middle; back to 0 at phase 1)."""
+    return _clamp(1.0 - abs(2.0 * phase - 1.0), 0.0, 1.0)
+
+
+def christ_lift(phase): return _ease(christ_in(phase) / CHRIST_GRAB)
+
+
+def christ_out(phase):
+    """0 .. 1: from the hand's grab (CHRIST_GRAB) to the board held out at her side, eased."""
+    return _ease((christ_in(phase) - CHRIST_GRAB) / (1.0 - CHRIST_GRAB))
+
+
 def deck_turn(kind, phase, pop_t):
     """(roll, pitch, yaw) in degrees of the board's model against the board (Unreal's rotator: roll + puts the right / toe side down,
-    pitch + the nose up, yaw + turns the nose right): the pop's pitch, a flip's roll and a shove-it's yaw, each done at CATCH."""
+    pitch + the nose up, yaw + turns the nose right): the pop's pitch, a flip's roll and a shove-it's yaw, each done at CATCH; a
+    Christ Air turns from flat towards CHRIST_ROT on the way out (its pitch as u * u), plus the pop's pitch like every kind (0 in
+    practice: a queued trick starts only after the pop)."""
     q = _ease(phase / CATCH)
+    if kind == CHRIST:
+        u = christ_out(phase)     # the nose rises later than the board rolls (u * u): the tail stays clear of her back leg
+        return (CHRIST_ROT[0] * u, CHRIST_ROT[1] * u * u + POP_PITCH * _arc(pop_t / POP_T), CHRIST_ROT[2] * u)
     roll = 360.0 * q if kind == KICKFLIP else (-360.0 * q if kind == HEELFLIP else 0.0)
     yaw = SHOVE_YAW * q if kind == SHOVE_IT else 0.0
     return (roll, POP_PITCH * _arc(pop_t / POP_T), yaw)
+
+
+def christ_wrist(phase):
+    """cm, the board's frame: where her front wrist holds the Christ Air's board: over its toe-side edge as it rises (CHRIST_LIFT),
+    then on a way bowed ahead of her (CHRIST_FWD) out to CHRIST_HOLD."""
+    w0 = vadd(CHRIST_WRIST, (0.0, 0.0, CHRIST_LIFT * christ_lift(phase)))
+    u = christ_out(phase)
+    return vadd(vadd(w0, vmul(vsub(CHRIST_HOLD, w0), u)), (0.0, CHRIST_FWD * _arc(u), 0.0))
 
 
 def deck_lift(kind, phase):
@@ -400,6 +490,9 @@ def rot_axes(r):
 def deck_loc(kind, phase, pop_t):
     """cm of the board's model against the board: turned by deck_turn about its pivot (the back foot in the pop, else the middle),
     lifted by deck_lift. (The flip of a landed shove-it, deck_rot's base yaw of 180, turns about the origin and adds nothing.)"""
+    if kind == CHRIST:      # the model's wrist point (CHRIST_WRIST) on christ_wrist
+        ax, ay, az = rot_axes(deck_turn(kind, phase, pop_t)); w = CHRIST_WRIST
+        return vsub(christ_wrist(phase), vadd(vadd(vmul(ax, w[0]), vmul(ay, w[1])), vmul(az, w[2])))
     ax, _, az = rot_axes(deck_turn(kind, phase, pop_t))
     c = POP_PIVOT if pop_t < POP_T else FLIP_PIVOT
     rc = vadd(vmul(ax, c[0]), vmul(az, c[2]))
@@ -624,6 +717,21 @@ def ap_tvel(vel, last, now, dt, seen):
     return _vinterp_to(vel, raw, dt, AP_VEL_RATE) if seen else (0.0, 0.0, 0.0)
 
 
+def ap_th(h, last, now, dt, seen):
+    """The target's energy as a height (cm): its height plus the height its speed would carry it up (v^2 / 2G), from its change of
+    place over the tick, smoothed at AP_H_RATE (nearly constant while it rolls, so the smoothing barely lags); its height before."""
+    raw = vmul(vsub(now, last), 1.0 / max(dt, KINDA_SMALL_NUMBER))
+    raw = vmul(raw, min(1.0, AP_TVEL_MAX / max(size(raw), 1.0)))
+    h_now = now[2] + dot(raw, raw) / (2.0 * G)
+    return h + (h_now - h) * min(1.0, dt * AP_H_RATE) if seen else now[2]
+
+
+def ap_ts(h, z, vel):
+    """The target's speed for the autopilot: the speed that carries the board to the target's energy height h from its own height z
+    (in a halfpipe it rides up as high as she does; on the flat the same as her speed), at least her flat speed."""
+    return max(math.sqrt(max(0.0, 2.0 * G * (h - z))), size(_flat(vel)))
+
+
 def ap_tdir(vel, yaw):
     """The target's course laid flat: its velocity's while it moves at least AP_YAW_SPEED, else its yaw (deg)."""
     h = _flat(vel)
@@ -669,21 +777,23 @@ def ap_aim(pos, goal, tdir, tspeed):
     return goal if (far or tspeed < AP_STILL) else vadd(goal, vmul(tdir, AP_LOOK))
 
 
-def ap_steer(fwd, up, pos, aim):
-    """-1 .. 1 (+ right): the angle from the heading to the aim, both laid flat, over AP_STEER_FULL; none on a steep wall."""
+def ap_steer(fwd, up, pos, aim, m=1.0):
+    """-1 .. 1 (+ right): the angle from the heading to the aim, both laid flat, over AP_STEER_FULL; none on a steep wall.
+    2026-12-18: m is the board's TurnMul (a follower takes Jodi's Turning above 100 %): the angle over AP_STEER_FULL is clamped to
+    +-m and divided by m, so after the board's carve (steer * TurnMul) a small angle turns as before and only the tightest turn grows."""
     f, b = normal(_flat(fwd)), normal(_flat(vsub(aim, pos)))
     ang = math.degrees(math.atan2(_cross_z(f, b), dot(f, b)))
-    return _clamp(ang / AP_STEER_FULL, -1.0, 1.0) if up[2] >= AP_FLAT_Z else 0.0
+    return _clamp(ang / AP_STEER_FULL, -m, m) / m if up[2] >= AP_FLAT_Z else 0.0
 
 
-def ap_want(pos, goal, fwd, tspeed):
+def ap_want(pos, goal, fwd, tspeed, top=PUSH_TOP):
     """The speed it wants: the target's plus AP_POS_GAIN per cm its place lies ahead (never more than it can shed over that distance
     at AP_DECEL), 0 .. PUSH_TOP + AP_BAND (behind a target at the top speed it still pushes up to PUSH_TOP; it used to settle AP_BAND
-    slower and drop back); 0 near the place of a target that stands."""
+    slower and drop back); 0 near the place of a target that stands. 2026-12-19: top is the board's TopSpeed (Jodi's slider)."""
     d = _flat(vsub(goal, pos))
     ahead = dot(d, normal(_flat(fwd)))
     lim = math.sqrt(2.0 * AP_DECEL * abs(ahead))
-    want = _clamp(tspeed + _clamp(ahead * AP_POS_GAIN, -lim, lim), 0.0, PUSH_TOP + AP_BAND)
+    want = _clamp(tspeed + _clamp(ahead * AP_POS_GAIN, -lim, lim), 0.0, top + AP_BAND)
     return 0.0 if (tspeed < AP_STILL and size(d) < AP_NEAR) else want
 
 
@@ -878,7 +988,7 @@ def corner_ok(i0, e0, i1, e1):
 
 F, B_, V, I_ = "float", "bool", "vector", "int"
 BP_FUNCS = {
-    "DS_Speed": (speed, [("Speed", F), ("Thr", F), ("Brk", F), ("FwdZ", F), ("DT", F)], F),
+    "DS_Speed": (speed, [("Speed", F), ("Thr", F), ("Brk", F), ("FwdZ", F), ("DT", F), ("Top", F)], F),
     "DS_TurnRate": (turn_rate, [("Speed", F), ("Steer", F)], F),
     "DS_Heading": (heading, [("Fwd", V), ("Up", V), ("Deg", F)], V),
     "DS_Align": (align, [("Up", V), ("N", V), ("DT", F)], V),
@@ -892,6 +1002,10 @@ BP_FUNCS = {
     "DS_CrashKind": (crash_kind, [("Speed", F)], I_),
     "DS_CrashVel": (crash_vel, [("Vel", V)], V),
     "DS_ThrowLift": (throw_lift, [("Hit", B_), ("CeilDz", F), ("HH", F)], F),
+    "DS_FallTiltW": (fall_tilt_w, [("T", F)], F),
+    "DS_FallHurt": (fall_hurt, [("Kind", I_), ("Speed", F)], F),
+    "DS_RagTry": (rag_try, [("T", F), ("PelvisSpeed", F)], B_),
+    "DS_RagUp": (rag_up, [("T", F), ("PelvisSpeed", F), ("CanStand", B_)], B_),
     "DS_LandFwd": (land_fwd, [("Fwd", V), ("Up", V), ("N", V)], V),
     # stage 3
     "DS_Charge": (charge, [("C", F), ("Held", B_), ("Ground", B_), ("DT", F)], F),
@@ -935,11 +1049,13 @@ BP_FUNCS = {
     "DS_HoldLoc": (hold_loc, [("Hold", I_)], V),
     # stage 6
     "DS_ApTVel": (ap_tvel, [("Vel", V), ("Last", V), ("Now", V), ("DT", F), ("Seen", B_)], V),
+    "DS_ApTH": (ap_th, [("H", F), ("Last", V), ("Now", V), ("DT", F), ("Seen", B_)], F),
+    "DS_ApTS": (ap_ts, [("H", F), ("Z", F), ("Vel", V)], F),
     "DS_ApTDir": (ap_tdir, [("Vel", V), ("Yaw", F)], V),
     "DS_ApGoal": (ap_goal, [("TPos", V), ("TDir", V), ("HDir", V), ("Off", V)], V),
     "DS_ApAim": (ap_aim, [("Pos", V), ("Goal", V), ("TDir", V), ("TSpeed", F)], V),
-    "DS_ApSteer": (ap_steer, [("Fwd", V), ("Up", V), ("Pos", V), ("Aim", V)], F),
-    "DS_ApWant": (ap_want, [("Pos", V), ("Goal", V), ("Fwd", V), ("TSpeed", F)], F),
+    "DS_ApSteer": (ap_steer, [("Fwd", V), ("Up", V), ("Pos", V), ("Aim", V), ("M", F)], F),
+    "DS_ApWant": (ap_want, [("Pos", V), ("Goal", V), ("Fwd", V), ("TSpeed", F), ("Top", F)], F),
     "DS_ApThr": (ap_thr, [("Speed", F), ("Want", F), ("Up", V)], F),
     "DS_ApBrk": (ap_brk, [("Speed", F), ("Want", F), ("Up", V)], F),
     "DS_ApSee": (ap_see, [("Speed", F)], F),
@@ -992,7 +1108,8 @@ def kit_cases():
         for s in (-300.0, 0.0, 0.5, 300.0, 999.0, 1000.0, 1400.0, 1799.0, 1800.0, 2400.0):
             for thr in (0.0, 1.0):
                 for brk in (0.0, 1.0):
-                    for fz in (-0.7, 0.0, 0.5, 1.0): add("DS_Speed", s, thr, brk, fz, dt)
+                    for fz in (-0.7, 0.0, 0.5, 1.0):
+                        for top in (600.0, 1000.0, PUSH_TOP, 2500.0): add("DS_Speed", s, thr, brk, fz, dt, top)
         for u in ups:
             for n in ns: add("DS_Align", u, n, dt)
         for v in ((0.0, 0.0, 0.0), (600.0, 0.0, 0.0), (0.0, 0.0, 800.0)): add("DS_Air", v, dt)
@@ -1017,6 +1134,13 @@ def kit_cases():
     for v in ((0.0, 0.0, 0.0), (600.0, 0.0, -300.0), (-200.0, 150.0, 40.0)): add("DS_CrashVel", v)
     for hit in (False, True):
         for dz in (0.0, 5.0, 60.0, 185.0, 500.0): add("DS_ThrowLift", hit, dz, 88.0)
+    for t in (-1.0, 0.0, 0.1, 0.2, 0.3, 0.4, 1.0, 1.26, 1.4, 1.6, 1.67, 2.0): add("DS_FallTiltW", t)
+    for k in (0, 1, 2):
+        for sp in (-2400.0, 0.0, 300.0, HARD_FALL, 900.0, 1200.0, PUSH_TOP, 2400.0): add("DS_FallHurt", k, sp)
+    for t in (0.0, RAG_MIN - 0.01, RAG_MIN, 3.0, RAG_MAX - 0.01, RAG_MAX, 9.0):
+        for ps in (0.0, RAG_REST - 1.0, RAG_REST, 300.0):
+            add("DS_RagTry", t, ps)
+            for cs in (False, True): add("DS_RagUp", t, ps, cs)
     # stage 3
     for c in (0.0, 0.2, CHARGE_FULL, 0.7):
         add("DS_OllieV", c)
@@ -1039,6 +1163,12 @@ def kit_cases():
             for pt in (0.0, 0.1, POP_T * 0.5, POP_T, 1.0):
                 add("DS_DeckLoc", k, ph, pt)
                 for fl in (False, True): add("DS_DeckRot", k, ph, pt, fl)
+    # 0.2.0: the Christ Air's way in (reach, grab, out), held, back; held past CHRIST_IN
+    for ph in (0.1, 0.2, 0.25, 0.4, 0.5, 0.6, 0.9):
+        add("DS_DeckLoc", CHRIST, ph, POP_T); add("DS_DeckLoc", CHRIST, ph, 0.0)
+        for fl in (False, True): add("DS_DeckRot", CHRIST, ph, POP_T, fl)
+    for t in (CHRIST_IN - 0.01, CHRIST_IN, CHRIST_IN + 0.01):
+        for held in (False, True): add("DS_TrickStep", CHRIST, t, held, 1.0 / 60.0)
     for f, u in (((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)), (normal((1.0, 0.0, 0.3)), normal((-0.3, 0.0, 1.0)))):
         for st in (-1.0, 0.0, 1.0):
             for dt in (1.0 / 144.0, 1.0 / 30.0, DT_MAX): add("DS_Spin", f, u, st, dt)
@@ -1115,6 +1245,9 @@ def kit_cases():
         for vel in ((0.0, 0.0, 0.0), (500.0, -100.0, 0.0)):
             for now in ((0.0, 0.0, 0.0), (8.0, 1.0, 0.5), (5000.0, 0.0, 0.0)):
                 for seen in (False, True): add("DS_ApTVel", vel, (0.0, 0.0, 0.0), now, dt, seen)
+        for h in (0.0, 300.0, 900.0):
+            for now in ((0.0, 0.0, 0.0), (8.0, 1.0, 0.5), (5000.0, 0.0, 300.0), (3.0, 0.0, -4.0)):
+                for seen in (False, True): add("DS_ApTH", h, (0.0, 0.0, 10.0), now, dt, seen)
         for t in (0.0, 1.0, 2.99):
             for sp in (0.0, 49.0, 51.0, -40.0, 600.0):
                 for dist in (100.0, 301.0, 1400.0, 1600.0, 5000.0):
@@ -1130,12 +1263,16 @@ def kit_cases():
             for hd in (tdir, vmul(tdir, -1.0), (0.0, 1.0, 0.0)): add("DS_ApGoal", (100.0, -200.0, 30.0), tdir, hd, off)
         for pos in ((0.0, 0.0, 0.0), (1400.0, 0.0, 0.0), (1600.0, 0.0, 0.0), (-500.0, 300.0, 10.0)):
             for ts in (0.0, 49.0, 51.0, 600.0): add("DS_ApAim", pos, (0.0, 0.0, 0.0), tdir, ts)
+    for h in (0.0, 100.0, 767.0):
+        for z in (-50.0, 0.0, 200.0, 900.0):
+            for vel in ((0.0, 0.0, 0.0), (600.0, -300.0, 900.0), (0.0, 0.0, -700.0)): add("DS_ApTS", h, z, vel)
     for f in ((1.0, 0.0, 0.0), normal((1.0, 1.0, 0.3)), (0.0, 0.0, 1.0)):
         for up in ((0.0, 0.0, 1.0), normal((0.0, 1.0, 1.05)), normal((0.0, 1.0, 0.9))):
             for aim in ((500.0, 0.0, 0.0), (500.0, 100.0, 0.0), (0.0, 500.0, 0.0), (-500.0, -1.0, 0.0), (0.0, 0.0, 0.0), (300.0, -300.0, 50.0)):
-                add("DS_ApSteer", f, up, (0.0, 0.0, 0.0), aim)
+                for m in (1.0, 1.5, 3.0): add("DS_ApSteer", f, up, (0.0, 0.0, 0.0), aim, m)
         for goal in ((0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (149.0, 0.0, 0.0), (-100.0, 50.0, 0.0), (3000.0, 200.0, 0.0), (-3000.0, 0.0, 0.0)):
-            for ts in (0.0, 49.0, 600.0, 1700.0, 1800.0): add("DS_ApWant", (0.0, 0.0, 0.0), goal, f, ts)
+            for ts in (0.0, 49.0, 600.0, 1700.0, 1800.0):
+                for top in (600.0, PUSH_TOP, 2500.0): add("DS_ApWant", (0.0, 0.0, 0.0), goal, f, ts, top)
     for sp in (0.0, 400.0, 569.0, 571.0, 640.0, 700.0, 900.0, 1800.0):
         add("DS_ApSee", sp); add("DS_ApSee", -sp)
         for up in ((0.0, 0.0, 1.0), normal((0.0, 1.0, 0.9))): add("DS_ApThr", sp, 600.0, up); add("DS_ApBrk", sp, 600.0, up)

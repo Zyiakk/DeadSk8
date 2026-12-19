@@ -99,7 +99,7 @@ class PageTest(unittest.TestCase):
     def test_greyed(self):
         self.assertTrue(UI.greyed(UI.LIKE_JODI, "", {})); self.assertFalse(UI.greyed(UI.LIKE_JODI, "F1", {}))
         self.assertFalse(UI.greyed(UI.PICTURE, "", {})); self.assertTrue(UI.greyed(UI.PICTURE, "F1", {}))
-        self.assertFalse(UI.greyed(UI.GRIP, "F1", {"F1": True})); self.assertFalse(UI.greyed(UI.CALL_KEY, "F1", {}))
+        self.assertFalse(UI.greyed(UI.GRIP, "F1", {"F1": True})); self.assertTrue(UI.greyed(UI.CALL_KEY, "F1", {})); self.assertFalse(UI.greyed(UI.CALL_KEY, "", {}))   # 0.2.0: keys are Jodi's
         self.assertEqual(UI.like_jodi_value("", {}), 1.0); self.assertEqual(UI.like_jodi_value("F1", {"F1": True}), 0.0)
 
 

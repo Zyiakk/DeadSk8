@@ -182,7 +182,7 @@ class SideHeldTest(unittest.TestCase):
             st, side, dist, turns = self.run_pipe(fps)
             self.assertGreaterEqual(turns, 6, fps)                                   # it really swings
             self.assertTrue(all(y < -299.0 for y in side) or all(y > 299.0 for y in side), (fps, min(side), max(side)))
-            self.assertLess(max(dist), 700.0, fps)
+            self.assertLess(max(dist), 1300.0, fps)   # 2026-12-18: 700 before; riding as high as the target (DS_ApTS) it lags its place by a wall at times
             self.assertEqual((st.raw_crash, st.catches, st.bad), (0, 0, 0), fps)
 
     def test_a_u_turn_for_good_turns_the_side_after_the_flip_time(self):
@@ -224,6 +224,54 @@ class NeverFallsTest(unittest.TestCase):
             b = R.balance(b, t / 60.0, R.ap_bal_steer(b), 1.0 / 60.0, False)
         self.assertLess(abs(b), 0.5)                     # 6 s: longer than any autopilot grind (AP_GRIND_MIN + AP_GRIND_SPAN)
         self.assertLess(R.AP_GRIND_MIN + R.AP_GRIND_SPAN, 6.0)
+
+
+class HalfpipeHeightTest(unittest.TestCase):
+    """2026-12-18 (play test): Jodi pushes in the halfpipe and airs out of it; the follower used to want only her flat speed (small on
+    the walls), stopped pushing and stayed below 2 m without an air. Now it wants her energy as a height (DS_ApTH, DS_ApTS)."""
+
+    def test_rides_up_and_airs_as_she_does(self):
+        world = S.halfpipe()
+        for fps in FPS:
+            dt = 1.0 / fps; j = S.Board((0.0, 0.0, 0.0)); st = S.Board((0.0, 300.0, 0.0)); st.escort = True; st.offset = OFF
+            rng = random.Random(1).random; jz = fz = 0.0; airs = 0; was = False
+            for i in range(int(40.0 * fps)):
+                S.tick(j, world, dt, thr=1.0 if i < 30.0 * fps else 0.0)
+                thr, brk, steer = S.auto_step(st, world, j.pos, math.degrees(math.atan2(j.fwd[1], j.fwd[0])), dt, rng)
+                S.tick(st, world, dt, thr, brk, steer)
+                if i > 10.0 * fps: jz = max(jz, j.pos[2]); fz = max(fz, st.pos[2])
+                airs += st.air and st.vert and not was; was = st.air and st.vert
+            self.assertGreater(jz, 700.0, fps)
+            self.assertGreater(fz, 0.75 * jz, (fps, jz, fz)); self.assertGreaterEqual(airs, 2, fps)
+            self.assertEqual(st.catches, 0, fps)
+
+    def test_energy_speed(self):
+        self.assertEqual(R.ap_ts(0.0, 0.0, (300.0, 400.0, 0.0)), 500.0)                         # on the flat: her speed
+        self.assertAlmostEqual(R.ap_ts(500.0, 0.0, (0.0, 0.0, 0.0)), (2.0 * R.G * 500.0) ** 0.5)  # high on the wall, slow: her height
+        self.assertEqual(R.ap_ts(0.0, 300.0, (0.0, 0.0, 0.0)), 0.0)                              # below the follower: nothing
+        self.assertEqual(R.ap_th(0.0, (0.0, 0.0, 0.0), (5.0, 0.0, 40.0), 1.0 / 60.0, False), 40.0)
+
+
+class TurningTest(unittest.TestCase):
+    """2026-12-18 (ds-test-13 2.2): a follower's board takes Jodi's Turning above 100 % (BP_DS_Caller Escort Turn: TurnMul) and its
+    autopilot divides by it (DS_ApSteer M): the tightest turn grows, a small angle turns as before."""
+
+    def test_small_angle_turns_as_before_and_full_steer_grows(self):
+        f, up = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        for m in (1.0, 2.0, 3.0):
+            small = R.ap_steer(f, up, (0.0, 0.0, 0.0), (500.0, 50.0, 0.0), m)
+            self.assertAlmostEqual(small * m, R.ap_steer(f, up, (0.0, 0.0, 0.0), (500.0, 50.0, 0.0)), places=9)
+            self.assertAlmostEqual(R.ap_steer(f, up, (0.0, 0.0, 0.0), (0.0, 500.0, 0.0), m) * m, m, places=9)
+
+    def test_keeps_her_tight_circle(self):
+        """Jodi at 600 cm/s in a 120 deg/s circle (only with Turning above 100 %): at 100 % it fell up to 8 m behind, with her
+        multiplier it holds its place; a gentle curve is unchanged."""
+        for fps in FPS:
+            run = lambda m, turn, v: S.follow(S.Board((-500.0, 300.0, 0.0), turn_mul=m), S.World3D(), 30.0, fps,
+                                              line(v, 0.0, turn, 8.0), random.Random(1).random)[int(14 * fps):]
+            self.assertGreater(max(run(1.0, 120.0, 600.0)), 600.0, fps)
+            self.assertLess(max(run(2.0, 120.0, 600.0)), 350.0, fps)
+            self.assertEqual(run(1.0, 60.0, 900.0), run(3.0, 60.0, 900.0), fps)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ after the ground step, and in the air the trick queue, the trick's time, the spi
 x-z plane, the world's lines ignore y) and the landing's checks (heading against the travel, no trick open, hard landing)."""
 import math, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
-from deadsk8 import ride as R, board as B
+from deadsk8 import ride as R, board as B, stamp as SM
 
 
 def octagon_rim(r=320.0, rim_w=40.0, rim_h=45.0, sides=8):
@@ -117,8 +117,11 @@ def ray(world, a, b):
 
 
 class Board:
-    def __init__(self, pos, fwd=(1.0, 0.0, 0.0), up=(0.0, 0.0, 1.0), speed=0.0):
+    def __init__(self, pos, fwd=(1.0, 0.0, 0.0), up=(0.0, 0.0, 1.0), speed=0.0, turn_mul=1.0, can_fall=True, top=None):
         self.pos, self.fwd, self.up, self.speed = pos, fwd, up, speed
+        # 0.2.0: the player's settings on BP_DS_Board (TurnMul: the Turning slider, 1.0 = 100 %; CanFall: Can fall off)
+        self.turn_mul, self.can_fall = turn_mul, can_fall
+        self.top = R.PUSH_TOP if top is None else top     # 2026-12-19: TopSpeed (slider "Top speed", cm/s)
         self.vel, self.lip = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
         self.air = self.vert = False
         self.launch = self.peak = 0.0
@@ -128,7 +131,7 @@ class Board:
         self.charge = self.pop_charge = 0.0; self.pop_now = self.popped = False; self.pop_t = R.POP_T; self.air_t = 0.0
         self.trick = self.trick_q = 0; self.trick_t = 0.0; self.grab_held = False; self.in_spin = 0.0; self.spin_lock = False
         self.deck_flip = False; self.land_kind = 0; self.last_air = 0.0; self.in_steer = 0.0
-        self.space_was = self.lmb_was = False; self.tricks = 0
+        self.space_was = self.lmb_was = self.q_was = False; self.tricks = 0
         # stage 4
         self.grind = 0; self.grind_i = self.grind_c = (0.0, 0.0, 0.0); self.grind_e = (1.0, 0.0, 0.0); self.grind_h = (0.0, 1.0, 0.0)
         self.grind_thin = False; self.grind_sign = 1.0; self.hold = 0; self.bal = 0.0; self.bal_t = 0.0; self.bal_side = 1.0
@@ -136,7 +139,7 @@ class Board:
         self.grinds = self.manuals = 0; self.grind_dist = 0.0; self.leave = 0; self.last_grind = 0.0
         # stage 6: a follower's board (escort) and its autopilot (BP_DS_Board's Auto Step)
         self.escort = False; self.along = fwd
-        self.f_vel = self.f_last = (0.0, 0.0, 0.0); self.f_seen = False
+        self.f_vel = self.f_last = (0.0, 0.0, 0.0); self.f_seen = False; self.f_h = 0.0
         self.stuck = self.wait = 0.0; self.edge_t = 0.0; self.grind_for = 0.0; self.ap_grind = self.ap_air = self.ap_hop = False; self.ap_dh = 0.0
         self.rng = lambda: 0.5; self.offset = (-300.0, 300.0, 0.0)
         self.avoid_t = 0.0; self.avoid_side = 1.0; self.ap_dist = 0.0; self.ap_last_ok = False
@@ -147,12 +150,23 @@ class Board:
         # a surface (lie), the axles' normals, grind corners taken
         self.in_pitch = self.in_roll = 0.0                  # air control (Shift held in the air: W / S pitch, A / D roll)
         self.loose = False; self.resting = False; self.lie = R.LIE_WHEELS; self.nf = self.nb = (0.0, 0.0, 1.0); self.corners = 0
+        # 0.2.0 task 7b: the trick stamp (BP_DS_Board's StampMask, StampSpin, StampWords, StampSeq); stamps: every stamp's words
+        self.stamp_mask = 0; self.stamp_spin = 0.0; self.stamp_code = 0; self.stamp_seq = 0; self.stamps = []
+        self.stamp_pitch = 0.0                  # 0.2.0: the pitch air control turned this jump (StampPitch; + nose down)
 
 
-def read_input(st, dt, space=False, lmb=False, w=0.0, s=0.0, a=0.0, d=0.0, rmb=False, shift=False):
+def stamp_it(st, code):
+    """Stamp It of BP_DS_Board: a stamp for the caller (StampWords, StampSeq + 1), only the player's ridden board."""
+    if code > 0 and not st.escort and not st.loose:
+        st.stamp_code = code; st.stamp_seq += 1; st.stamps.append(SM.words(code))
+
+
+def read_input(st, dt, space=False, lmb=False, w=0.0, s=0.0, a=0.0, d=0.0, rmb=False, shift=False, q=False):
     """Read Input of BP_DS_Board after the keys: returns (thr, brk) for tick(); sets the pop, the trick queue and the spin; stage 4:
     a fresh grind key press on the ground (GrindNow), the key held in the air (GrindArm, unless locked since the last grind or
-    manual), the manual's kind; no push or brake while grinding or in a manual (A/D are the balance then)."""
+    manual), the manual's kind; no push or brake while grinding or in a manual (A/D are the balance then). 0.2.0: q, the Christ
+    Air's key: a fresh press in the air queues it (no trick open or queued, no grind or manual; also with air control held, the spin
+    stays free); grab_held is then q."""
     ground = not st.air
     charging = space and ground
     holding = st.grind > 0 or st.hold > 0
@@ -168,19 +182,23 @@ def read_input(st, dt, space=False, lmb=False, w=0.0, s=0.0, a=0.0, d=0.0, rmb=F
     tilt = shift and st.air                     # air control: the directions tilt the board, no trick starts, no spin
     st.in_pitch = (w - s) if tilt else 0.0; st.in_roll = (a - d) if tilt else 0.0
     fresh = lmb and not st.lmb_was and st.air and st.trick == 0 and st.trick_q == 0 and not tilt
-    st.trick_q = R.trick_kind(w, s, a, d) if fresh else st.trick_q
-    st.spin_lock = (st.spin_lock or (fresh and st.in_steer != 0.0)) and (a > 0.5 or d > 0.5)
+    christ = q and not st.q_was and st.air and st.trick == 0 and st.trick_q == 0 and not fresh and st.grind == 0 and st.hold == 0
+    st.trick_q = R.trick_kind(w, s, a, d) if fresh else (R.CHRIST if christ else st.trick_q)
+    st.spin_lock = st.spin_lock and (a > 0.5 or d > 0.5)       # 2026-12-18: a trick no longer locks the spin
     st.in_spin = 0.0 if (st.spin_lock or tilt) else st.in_steer
-    st.grab_held = lmb; st.space_was = space; st.lmb_was = lmb
+    held_christ = st.trick == R.CHRIST or st.trick_q == R.CHRIST
+    st.grab_held = q if held_christ else lmb; st.space_was = space; st.lmb_was = lmb; st.q_was = q
     return thr, brk
 
 
 def _take_off(st, vel, popped):
+    stamp_it(st, SM.hold_code(0, st.hold, st.bal_t, 0))          # 0.2.0: a manual popped or rolled out of
+    st.stamp_mask = 0; st.stamp_spin = 0.0; st.stamp_pitch = 0.0  # a new jump counts afresh
     st.hold = 0
     st.vel = vel; st.vert = R.is_vert(st.up); st.lip = R.lip_n(st.up)
     st.air = True; st.launch = st.peak = st.pos[2]
     st.popped = popped; st.pop_t = 0.0 if popped else R.POP_T; st.air_t = 0.0
-    st.spin_lock = st.in_steer != 0.0; st.in_spin = 0.0 if st.spin_lock else st.in_steer
+    st.spin_lock = st.in_steer != 0.0 and (not popped or st.escort); st.in_spin = 0.0 if st.spin_lock else st.in_steer
 
 
 def probe(st, world, travel, fall):
@@ -231,6 +249,7 @@ def snap(st, edge, travel):
 
 def leave_grind(st, vel, popped, why):
     """Leave Grind of BP_DS_Board: back to the heading it came with, then the take-off (the air step follows in the same tick)."""
+    stamp_it(st, SM.grind_code(st.stamp_mask, st.stamp_spin, st.stamp_pitch, st.grind, st.bal_t, why))   # 0.2.0: a grind left cleanly (with an air snap's tricks)
     st.fwd = R.vmul(st.grind_e, st.grind_sign); st.leave = why; st.last_grind = st.bal_t
     st.grind = 0; _take_off(st, vel, popped)
 
@@ -294,11 +313,20 @@ def start_manual(st):
 
 def tick(st, world, dt, thr=0.0, brk=0.0, steer=0.0):
     """Ride Tick; stage 6: steer (A/D, the autopilot's InSteer) turns on the ground; an escort (Rider Tick) never crashes: the crash
-    kind is counted in raw_crash and cleared, a flight into a surface it may not land on glances off it (ap_glance)."""
+    kind is counted in raw_crash and cleared, a flight into a surface it may not land on glances off it (ap_glance); 0.2.0: the
+    same for the player's board with can_fall False (while ridden), plus Reset Tricks; turn_mul scales the carve (TurnMul)."""
     dt = min(dt, R.DT_MAX)
     st.crash = 0
     _ride(st, world, dt, thr, brk, steer)
-    if st.escort and st.crash > 0: st.raw_crash += 1; st.crash = 0
+    if (st.escort or (not st.can_fall and not st.loose)) and st.crash > 0:                 # 0.2.0: Can fall off unticked: the player's crash as well
+        st.raw_crash += 1; st.crash = 0
+        if not st.escort: reset_tricks(st)                                 # a trick open at the landing ends (Reset Tricks)
+
+
+def reset_tricks(st):
+    """BP_DS_Board's Reset Tricks: no pop, trick or landing left over."""
+    st.trick = st.trick_q = 0; st.trick_t = 0.0; st.popped = False; st.pop_t = R.POP_T; st.pop_now = False; st.charge = 0.0
+    st.land_kind = 0; st.spin_lock = False; st.hold = 0
 
 
 def _ride(st, world, dt, thr, brk, steer):
@@ -321,9 +349,9 @@ def _ride(st, world, dt, thr, brk, steer):
         elif hits >= 3:
             p = R.vmul(sp, 1.0 / hits)
             st.up = R.align(st.up, n, dt)
-            st.fwd = R.heading(st.fwd, st.up, R.turn_rate(st.speed, 0.0 if st.hold > 0 else steer) * dt)
+            st.fwd = R.heading(st.fwd, st.up, R.turn_rate(st.speed, 0.0 if st.hold > 0 else steer * st.turn_mul) * dt)
             a = R.along(st.fwd, n); st.along = a
-            st.speed = R.speed(st.speed, thr, brk, a[2], dt)
+            st.speed = R.speed(st.speed, thr, brk, a[2], dt, st.top)
             start = R.vadd(p, R.vmul(st.up, B.CENTER_Z * 100.0))
             reach = st.speed * dt + (B.NOSE * 100.0 if st.speed >= 0.0 else -B.NOSE * 100.0)
             h = ray(world, start, R.vadd(start, R.vmul(a, reach)))
@@ -337,7 +365,7 @@ def _ride(st, world, dt, thr, brk, steer):
                     st.crash = R.crash_kind(max(abs(st.speed), R.BAD_LAND_MIN)); st.hold = 0
             if st.grind_now and st.crash == 0:                                                         # Press Grind
                 st.grind_now = False
-                if st.hold > 0: st.hold = 0
+                if st.hold > 0: stamp_it(st, SM.hold_code(0, st.hold, st.bal_t, 0)); st.hold = 0
                 else:
                     travel = R.vmul(a, st.speed); edge = probe(st, world, travel, 0.0)
                     if edge: snap(st, edge, travel); return
@@ -349,14 +377,17 @@ def _ride(st, world, dt, thr, brk, steer):
     st.air_t += dt; st.pop_t += dt
     if st.trick_q > 0 and st.trick == 0 and st.pop_t >= R.POP_T:
         st.trick = st.trick_q; st.trick_t = 0.0; st.trick_q = 0; st.tricks += 1
+        st.stamp_mask = SM.trick_bit(st.stamp_mask, st.trick)
     if st.trick > 0:
         st.trick_t = R.trick_step(st.trick, st.trick_t, st.grab_held, dt)
         if R.trick_done(st.trick, st.trick_t):
             st.deck_flip = st.deck_flip != (st.trick == R.SHOVE_IT); st.trick = 0
     st.fwd = R.spin(st.fwd, st.up, st.in_spin, dt)
+    st.stamp_spin = SM.spin_add(st.stamp_spin, st.in_spin, dt)
     if st.in_pitch != 0.0 or st.in_roll != 0.0:                                                         # air control
         f, u = R.tilt_fwd(st.fwd, st.up, st.in_pitch, st.in_roll, dt), R.tilt_up(st.fwd, st.up, st.in_pitch, st.in_roll, dt)
         st.fwd, st.up = f, u
+        st.stamp_pitch = SM.pitch_add(st.stamp_pitch, st.in_pitch, dt)                                # 0.2.0: Frontflip / Backflip
     st.vel = R.air(st.vel, dt)
     if st.vert:                                                                                        # vert lock, along the wall
         a = R.vadd((st.pos[0], st.pos[1], st.launch - R.VERT_PROBE_DOWN), R.vmul(st.lip, R.VERT_PROBE_IN))
@@ -369,14 +400,17 @@ def _ride(st, world, dt, thr, brk, steer):
         if edge: snap(st, edge, st.vel); return
     start = R.vadd(st.pos, R.vmul(st.up, B.AIR_CLEAR * 100.0))     # off the surface it just left
     h = ray(world, start, R.vadd(start, R.vmul(st.vel, dt)))
-    if h and st.escort and not R.land_ok(st.up, h[2]):                                                 # stage 6: glances off
+    # 0.2.0: Can fall off unticked (the ridden player's board): only a face steeper than WALL_COS glances off; any other surface it lands
+    # on, on its wheels (up = the surface's normal), the crash cleared in tick()
+    nofall = not st.escort and not st.loose and not st.can_fall
+    if h and (st.escort or (nofall and h[2][2] < R.WALL_COS)) and not R.land_ok(st.up, h[2]):          # stage 6: glances off
         st.vel = R.ap_glance(st.vel, h[2]); st.glances += 1; st.bad += 1
         st.pos = R.vadd(st.pos, R.vmul(st.vel, dt)); st.peak = max(st.peak, st.pos[2])
     elif h:
         bad = not (R.land_ok(st.up, h[2]) and R.land_yaw_ok(st.fwd, st.vel, h[2]) and st.trick == 0)
         if bad:
             st.bad += 1; st.crash = R.crash_kind(max(R.size(st.vel), R.BAD_LAND_MIN))
-        st.lie = R.lie_kind(st.up, h[2])                                                 # play test 2: how the board meets it
+        st.lie = R.LIE_WHEELS if nofall else R.lie_kind(st.up, h[2])                     # play test 2: how the board meets it
         if st.lie == R.LIE_GLANCE:
             st.vel = R.ap_glance(st.vel, h[2]); st.glances += 1
             st.pos = R.vadd(st.pos, R.vmul(st.vel, dt)); st.peak = max(st.peak, st.pos[2])
@@ -386,6 +420,8 @@ def _ride(st, world, dt, thr, brk, steer):
         st.speed = R.lie_speed(st.lie, R.dot(st.vel, st.fwd)); st.air = False; st.pos = R.lie_loc(st.lie, h[1], h[2])
         st.trick = st.trick_q = 0; st.popped = False; st.last_air = st.air_t
         if st.lie == R.LIE_FLIP: st.resting = True
+        if not bad and st.lie == R.LIE_WHEELS: stamp_it(st, SM.jump_code(st.stamp_mask, st.stamp_spin, st.stamp_pitch))   # 0.2.0: a clean landing
+        st.stamp_mask = 0; st.stamp_spin = 0.0; st.stamp_pitch = 0.0  # a later grind from the ground carries nothing of this jump
     else:
         st.pos = R.vadd(st.pos, R.vmul(st.vel, dt)); st.peak = max(st.peak, st.pos[2])
 
@@ -423,8 +459,9 @@ def auto_step(st, world, tpos, tyaw, dt, rng, seen=False):
     """Auto Step of BP_DS_Board (only while riding): returns (thr, brk, steer) for tick(); sets the pop, the trick queue, the grind
     arm, may snap onto an edge or catch up. rng(): random 0 .. 1 (RandomFloat)."""
     dt = min(dt, R.DT_MAX)
+    st.f_h = R.ap_th(st.f_h, st.f_last, tpos, dt, st.f_seen)   # 2026-12-18 (BP: Z = her rider's height, both actors stand alike)
     st.f_vel = R.ap_tvel(st.f_vel, st.f_last, tpos, dt, st.f_seen); st.f_last = tpos; st.f_seen = True
-    ts = R.size((st.f_vel[0], st.f_vel[1], 0.0))
+    ts = R.ap_ts(st.f_h, st.pos[2], st.f_vel)
     st.slow_t = R.ap_slow_t(st.slow_t, st.f_vel, dt); tdir = st.tdir = R.ap_course(st.tdir, st.f_vel, tyaw, st.slow_t)   # stage 7
     st.rev_t = R.ap_rev_t(st.rev_t, st.hdir, tdir, dt); st.hdir = R.ap_hdir(st.hdir, tdir, st.rev_t)
     st.goal = R.ap_goal(tpos, tdir, st.hdir, st.offset)
@@ -453,7 +490,7 @@ def auto_step(st, world, tpos, tyaw, dt, rng, seen=False):
         return 0.0, 0.0, 0.0
     st.ap_hop = False; st.ap_air = False; st.ap_grind = False; st.avoid_t -= dt
     aim = R.ap_aim(st.pos, st.goal, tdir, ts)
-    steer = R.ap_steer(st.fwd, st.up, st.pos, aim); want = R.ap_want(st.pos, st.goal, st.fwd, ts)
+    steer = R.ap_steer(st.fwd, st.up, st.pos, aim, st.turn_mul); want = R.ap_want(st.pos, st.goal, st.fwd, ts, st.top)
     start = R.vadd(st.pos, R.vmul(st.up, B.CENTER_Z * 100.0))
     h = ray(world, start, R.vadd(start, R.vmul(st.along, R.ap_see(st.speed))))
     if h and R.dot(h[2], st.up) < R.WALL_COS:
