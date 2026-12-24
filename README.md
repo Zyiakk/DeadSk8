@@ -22,7 +22,7 @@ asset stores.
 | File | Copy to |
 |---|---|
 | `TKA_BlueprintLoader.pak` ([Blueprint Loader](https://www.nexusmods.com/thekillingantidote/mods/994?tab=files), separate mod) | `TheKillingAntidote/Content/Paks/~mods/` (create the folder; the name starts with a tilde) |
-| `AltUI.pak` ([AltUI](https://github.com/Zyiakk/AltUI) 3.4.0 or newer: picture choice and settings per figure, mouse buttons as keys) | `TheKillingAntidote/Mods/` |
+| `AltUI.pak` ([AltUI](https://github.com/Zyiakk/AltUI) 3.5.0 or newer: picture choice in the deck's shape and settings per figure, mouse buttons as keys) | `TheKillingAntidote/Mods/` |
 | `DeadSk8.pak` | `TheKillingAntidote/Mods/` |
 
 ## Controls
@@ -55,7 +55,7 @@ and X do nothing.
 - **Keys**: every key of the table above, mouse buttons included (Esc cancels the wait for a key).
 - Call key, **Sound volume** (0-2, for every board), the button **Put a board down**.
 - **Look**, per figure (the row "Settings for" picks Jodi or a follower): **Like Jodi** (followers), **Deck picture** (the built-in one
-  or `Deck_1` ... `Deck_30` (`.png`, `.jpg`) from `Saved/SaveGames/DeadSk8/Decks/`; the folder is created on the first start with an
+  or `Deck_1` ... `Deck_100` (`.png`, `.jpg`) from `Saved/SaveGames/DeadSk8/Decks/`; the folder is created on the first start with an
   example picture), **Grip colour**.
 - **Riding and falls** (Jodi only): **Top speed (m/s)** (6-25, default 18: how fast pushing gets her; lower it on small maps, followers take the same top speed), **Turning (%)** (50-300, default 100: how tightly the board carves), **Camera follows the board** (on: after 1 s without the
   mouse the camera turns back behind the board; off: it stays where you left it), **Hide the crosshair while riding** (on: the game's centre dot is hidden while she rides), **Can fall** (on; off: nothing
@@ -88,7 +88,7 @@ the points stay empty and the map loads as usual. The same points work for other
 | `Pose=Ground` (default; `Parked` is the same) | the board lies on the ground under the point (up to 3 m below it), nose along the point's arrow |
 | `Pose=Rack` | the board hangs exactly at the point (its centre on the point, the arrow = the nose, the point's up = the grip side) and stays there, no physics; build the rack in your map |
 | `Color=#C83A2E` | grip tape colour (sRGB hex, `#` optional) |
-| `Deck=3` | underside picture `Deck_3` (`.png`, `.jpg` or `.jpeg`) from the player's `Saved/SaveGames/DeadSk8/Decks/`; also a file name in that folder. Without `Deck`, or when that file is missing: one of the player's own pictures (`Deck_1` ... `Deck_30`, each spot of the map the next one); with none, the built-in picture |
+| `Deck=3` | underside picture `Deck_3` (`.png`, `.jpg` or `.jpeg`) from the player's `Saved/SaveGames/DeadSk8/Decks/`; also a file name in that folder. Without `Deck`, or when that file is missing: one of the player's own pictures (`Deck_1` ... `Deck_100`, each spot of the map the next one); with none, the built-in picture |
 
 Case does not matter (`pose=rack` works); unknown tags are ignored. A board upright on a wall with its picture facing the room: the
 point's arrow up, its up axis into the wall (Pitch 90, then turn it so the wall is behind), 1-2 cm in front of the rack.

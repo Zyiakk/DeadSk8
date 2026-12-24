@@ -516,6 +516,9 @@ class CallerTest(unittest.TestCase):
         pt = text(funcs(self.bp)["Pic Tex"])
         for c in ('"FileExists"', '"ImportFileAsTexture2D"', '"PicCache"', '"SaveGames/%s/"' % L.PIC_FOLDER, '"%s"' % names.obj(names.TEX_DECK_DEFAULT)):
             self.assertIn(c, pt)
+        # owner 2026-12-19: a picture replaced under the same name stayed on the board - choosing a name drops it from PicCache first
+        rm = [n_ for n_ in self.bp["event_graph"]["nodes"] if n_.get("function") == "Map_Remove" and "PicCache" in text(n_["in"]["TargetMap"])]
+        self.assertEqual([n_["in"]["Key"] for n_ in rm], ["@ot.Text"])
         ef = text(funcs(self.bp)["Ensure Folder"])
         for c in ('"DirectoryExists"', '"ExportRenderTarget"', '"%s"' % L.EXAMPLE_FILE): self.assertIn(c, ef)
 

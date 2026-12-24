@@ -2,7 +2,7 @@
 import os
 
 MOD = "DeadSk8"
-VERSION = "0.2.0"          # the release (versions/<VERSION>/, CHANGELOG.md, tag v<VERSION>); the mod table shows 0.1
+VERSION = "0.2.1"          # the release (versions/<VERSION>/, CHANGELOG.md, tag v<VERSION>); the mod table shows 0.1
 ROOT = "/Game/Mod/" + MOD
 BOARD = ROOT + "/BP_DS_Board"
 BOARD_CLASS = BOARD + ".BP_DS_Board_C"
