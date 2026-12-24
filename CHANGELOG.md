@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 (2026-12-24)
+
+Needs AltUI 3.5.0 or newer (for the deck previews and for 100 decks).
+
+- **Up to 100 own deck pictures** (`Deck_1` ... `Deck_100`, was 30).
+- **A replaced deck picture shows at once**: choosing a picture reads its file anew, so a picture replaced under the same name
+  appears on the board without restarting the map (also by right-clicking its chip in AltUI).
+- The deck chips in AltUI show each picture in the deck's long shape instead of a square.
+
 ## 0.2.0 (2026-12-19)
 
 Needs AltUI 3.4.0 or newer.

@@ -14,7 +14,7 @@ from . import model as M, names as N
 
 PIC_FOLDER = "DeadSk8/Decks"              # under Saved/SaveGames/
 PIC_PREFIX = "Deck_"
-PIC_COUNT = 30
+PIC_COUNT = 100                           # owner 2026-12-19 (was 30); AltUI clamps PicCount to its PIC_MAX (100 since then)
 PIC_EXT = [".png", ".jpg", ".jpeg"]
 EXAMPLE_FILE = "DeadSk8_Example.png"      # written into the folder when it is missing (creates it): the built-in picture as a template
 FIGURE_TAG = "AltUI.Figure."              # AltUI's tag on every figure it places (MOD_UI.md, "Settings per figure")

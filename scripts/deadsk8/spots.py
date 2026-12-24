@@ -96,7 +96,7 @@ def kit_cases():
     for v in ("#C83A2E", "c83a2e", "#ffffff", "#000000", "#0a0B0c", "#12345", "#1234567", "12345g", "", "#"):
         out.append(("DS_SpotHexOk", (v,), hex_ok(v)))
         if hex_ok(v): out.append(("DS_SpotHex", (v,), hex_lin(v)))
-    for v in ("3", "30", "31", "0", "03", "-2", "3.0", "x", "", "Deck_3.png", "my board.jpg", "../x.png", "a/b.png", "C:x.png", "Deck_7"):
+    for v in ("3", "30", "100", "101", "0", "03", "-2", "3.0", "x", "", "Deck_3.png", "my board.jpg", "../x.png", "a/b.png", "C:x.png", "Deck_7"):
         out += [("DS_SpotIndex", (v,), deck_index(v)), ("DS_SpotDeck", (v,), deck_base(v))]
     for v in ("Deck_3.png", "a.JPG", "b.jpeg", "Deck_3", "x.gif", ""):
         out.append(("DS_SpotHasExt", (v,), has_ext(v)))

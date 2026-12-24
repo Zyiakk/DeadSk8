@@ -65,8 +65,8 @@ class FigureTest(unittest.TestCase):
 
     def test_pic_names(self):
         n = L.pic_names()
-        self.assertEqual(len(n), 90); self.assertEqual(n[:3], ["Deck_1.png", "Deck_1.jpg", "Deck_1.jpeg"])
-        self.assertTrue(L.pic_valid("Deck_30.jpeg")); self.assertFalse(L.pic_valid("")); self.assertFalse(L.pic_valid("../x.png"))
+        self.assertEqual(len(n), 300); self.assertEqual(n[:3], ["Deck_1.png", "Deck_1.jpg", "Deck_1.jpeg"])
+        self.assertTrue(L.pic_valid("Deck_30.jpeg")); self.assertTrue(L.pic_valid("Deck_100.png")); self.assertFalse(L.pic_valid("Deck_101.png")); self.assertFalse(L.pic_valid("")); self.assertFalse(L.pic_valid("../x.png"))
 
     def test_kit_cases_cover_every_function(self):
         self.assertEqual({c[0] for c in L.kit_cases()}, set(L.BP_FUNCS))
@@ -77,7 +77,7 @@ class PageTest(unittest.TestCase):
         rows = UI.field_rows()
         self.assertTrue(all(k.startswith("DS_") for k in rows)); self.assertTrue(all(r["Entry"] == "DS_DeadSk8" for r in rows.values()))
         pic = rows["DS_Deck"]
-        self.assertEqual((pic["Type"], pic["PicFolder"], pic["PicPrefix"], pic["PicCount"]), ("Picture", "DeadSk8/Decks", "Deck_", 30))
+        self.assertEqual((pic["Type"], pic["PicFolder"], pic["PicPrefix"], pic["PicCount"]), ("Picture", "DeadSk8/Decks", "Deck_", 100))
         self.assertEqual(pic["PicDefault"], N.TEX_DECK_DEFAULT + ".T_DS_DeckDefault")
         self.assertEqual(sorted(r["Order"] for r in rows.values()), list(range(1, len(rows) + 1)))
         self.assertTrue(UI.entry_rows("X")["DS_DeadSk8"]["PerFigure"])

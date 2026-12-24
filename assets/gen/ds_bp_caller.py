@@ -773,7 +773,10 @@ def event_graph():
     # the picture (a file name, "" = the built-in one) and the grip colour of the figure shown, only while she has a look of her own
     g.event("ot", mu.INTERFACE_CLASS, mu.ON_TEXT)
     bt = x.br(x.and_(_eq(x, "@ot.Key", UI.PICTURE), _own(x, fig())))
-    g.chain("ot", bt); g.chain(bt + ":then", x.do(K_MAP, "Map_Add", TargetMap=x.var("PicOf"), Key=fig(), Value="@ot.Text"),
+    # 2026-12-19: the chosen file is read anew (out of PicCache) - the player may have replaced it under the same name (AltUI sends the
+    # name again on a right click of the chosen chip); Look Changed then dresses every board anew
+    g.chain("ot", bt); g.chain(bt + ":then", x.do(K_MAP, "Map_Remove", TargetMap=x.var("PicCache"), Key="@ot.Text"),
+                                x.do(K_MAP, "Map_Add", TargetMap=x.var("PicOf"), Key=fig(), Value="@ot.Text"),
                                 x.do_self("Look Changed"), x.do_self("Save Settings"))
     g.event("occ", mu.INTERFACE_CLASS, mu.ON_COLOR)
     bg = x.br(x.and_(_eq(x, "@occ.Key", UI.GRIP), _own(x, fig())))

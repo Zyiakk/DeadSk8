@@ -59,7 +59,7 @@ class KernelTest(unittest.TestCase):
         self.assertAlmostEqual(SP.hex_lin("#0a0a0a")[0], 10 / 255 / 12.92, 9)        # the linear foot of the curve
 
     def test_deck(self):
-        self.assertEqual([SP.deck_index(v) for v in ("3", "30", "31", "0", "03", "-2", "3.0", "x")], [3, 30, 0, 0, 0, 0, 0, 0])
+        self.assertEqual([SP.deck_index(v) for v in ("3", "30", "100", "101", "0", "03", "-2", "3.0", "x")], [3, 30, 100, 0, 0, 0, 0, 0, 0])
         self.assertEqual(SP.deck_base("3"), "Deck_3"); self.assertEqual(SP.deck_base("my.png"), "my.png")
         for bad in ("../x.png", "a/b.png", "a\\b.png", "C:x.png"): self.assertEqual(SP.deck_base(bad), "", bad)
         self.assertTrue(SP.has_ext("A.JPG")); self.assertFalse(SP.has_ext("Deck_3"))
