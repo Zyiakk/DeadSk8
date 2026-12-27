@@ -1,5 +1,5 @@
 """BP_DS_Board: the board as a plain Actor (no possess). The caller spawns it in front of Jodi and commands it through variables
-(Rider, Cmd = CMD_MOUNT / CMD_LEAVE / CMD_GONE, DiagOn). Mounted, it moves itself every tick (Ride Tick): four wheel traces along the board's
+(Rider, Cmd = CMD_MOUNT / CMD_LEAVE / CMD_GONE). Mounted, it moves itself every tick (Ride Tick): four wheel traces along the board's
 -up give ground normal and contact (only surfaces within 60 deg of the board, at least 3 wheels); the up follows the normal, the
 heading turns about the up, the speed follows push, brake, rolling resistance and gravity along the slope of the heading laid into
 the ground plane; a line ahead at CENTER_Z stops it at walls; without ground it flies (gravity, vert
@@ -10,7 +10,7 @@ Dismount clip and steps her off on the heel side; a crash or a fast J throws her
 or Fall animation, after a hard fall her move input stays off for HARD_FALL_HOLD). Without a rider (PH_IDLE) the board rolls on
 without input until it rests (Resting); CMD_GONE destroys it. Her pose is our montage held in DefaultSlot (ds_bp_pose / Hold Pose). Rider attached to Seat in MOVE_None (AltUI's rule for vehicles), her move
 input ignored, collision off; the board is the view target, Helm applies her look input like an earlier vehicle mod's ship and turns the view
-to the heading when the mouse rests. The diagnostic panel W_DS_Diag shows the values ten times a second while DiagOn.
+to the heading when the mouse rests.
 Stage 2: the caller hands the look of the board's rider over (LookTex, LookFitA, LookFitB, LookGrip, LookFig, LookRev, LookDirty);
 Apply Look puts it onto the mesh at the next tick. Without a rider the board keeps what it shows.
 Stage 3: Read Input charges the pop (space, on the ground; no push or brake then), a release on the ground sets PopNow, a fresh trick
@@ -48,9 +48,11 @@ CARRY_GRACE = 0.1                 # s: a pick or drop montage not playing after 
 P_ITEMCOMP_C = "/Game/Project/Classes/Items/ItemComponent.ItemComponent_C"
 P_WEAPON_C = "/Game/Project/Actors/Weapons/Weapon_Base.Weapon_Base_C"
 P_CNPC = "/Game/Project/Character/Npc/Character_NPC"     # play test 2: a follower (AltUI's BP_AltUIFollower / BP_AltUIJason are its children)
-# play test 2: the keys whose game actions draw her weapon (DefaultInput.ini: Fire, Aim, Reload, ToggleWeapon, Pose); while Jodi carries
-# the board, the board's own input (above her pawn's on the stack) takes them, so the draw never starts. Walking, Space, E, C ... go on
-DRAW_KEYS = ["LeftMouseButton", "RightMouseButton", "R", "Q", "X"]
+# play test 2: the keys whose game actions draw her weapon (DefaultInput.ini: Fire, Aim, Reload); while Jodi carries the board, the
+# board's own input (above her pawn's on the stack) takes them, so no click starts a draw. Walking, Space, E, C ... go on. 2026-12-27
+# (as DeadInline's play test 2026-12-26): Pose (X) and ToggleWeapon (Q) reach the game again: like the weapon wheel and the inventory's
+# Use they are her way to draw, and Carry Tick puts the board away for it (GunStows)
+DRAW_KEYS = ["LeftMouseButton", "RightMouseButton", "R"]
 E_NAVMOVE = E + "NavMovementComponent"
 PH_IDLE, PH_MOUNT, PH_RIDE, PH_DISMOUNT = 0, 1, 2, 3
 CLIP_NAMES = [n for n, _, _ in P.CLIPS]
@@ -62,7 +64,7 @@ FALL_BLEND = (0.15, 0.25)         # s blend in / out of a fall animation
 CPB_CAST = "AsCharacter Player Base"
 HARD_OVER = "Hard Fall Over"      # custom event the hard-fall timer calls
 NOCOL = '(CollisionEnabled=NoCollision,CollisionProfileName="NoCollision")'
-# 0.2.0 Falls hurt Jodi / Ragdoll on hard falls (modtools internal design notes)
+# 0.2.0 Falls hurt Jodi / Ragdoll on hard falls (internal design notes)
 CB_CAST = "AsCharacter Base"
 GS_CAST = "AsTKA Game State"      # the cast's output pin as the engine names it (an earlier vehicle mod's eh_bp_ship.py)
 # 2026-12-18 (play test: the zombie get-up looked like a zombie and took 5.5 s): Jodi's own knock-down montage, whose sections end
@@ -180,8 +182,8 @@ def f_put_clear():
 def f_vanish():
     """CMD_GONE: the board goes (the caller has summoned a new one); never with her on it."""
     g = G(); x = X(g, "vn")
-    g.chain("entry", x.do_self("Unseat"), x.do_self("Carry Off"), x.setv("DiagOn", False), x.do_self("Diag Off"),
-            x.do(E_ACTOR, "K2_DestroyActor", self=x.me()))
+    end = [x.do_self("Unseat"), x.do_self("Carry Off"), x.do(E_ACTOR, "K2_DestroyActor", self=x.me())]
+    g.chain("entry", *end)
     return fn("Vanish", graph=g)
 
 
@@ -842,7 +844,7 @@ def f_snap():
 
 
 def f_leave_grind():
-    """tests/sim_ride.py leave_grind(): heading back along the travel (or fakie as it came), the grind's numbers kept for F6, the
+    """tests/sim_ride.py leave_grind(): heading back along the travel (or fakie as it came), the grind's numbers kept, the
     take-off (the air step follows in Ride Tick's tick)."""
     g = G(); x = X(g, "lg"); v = x.var
     # 0.2.0 task 7b: a grind left cleanly, with the tricks, flip and spin of the flight it was snapped from (StampMask / StampPitch /
@@ -1194,93 +1196,6 @@ def f_helm():
     return fn("Helm", [param("DT", "float")], graph=g)
 
 
-def _s(x, f, digits=1):
-    """A float rounded to `digits` decimals as text (SanitizeFloat drops trailing zeros)."""
-    k = 10.0 ** digits
-    return x.call(K_STR, "Conv_FloatToString", InFloat=x.div(x.i2f(x.m("Round", A=x.mul(f, k))), k))
-
-
-def _cat(x, *parts):
-    acc = parts[0]
-    for q in parts[1:]: acc = x.call(K_STR, "Concat_StrStr", A=acc, B=q)
-    return acc
-
-
-def _pick(x, i, labels):
-    """labels[i] as a string (nested SelectString; past the end: the last label)."""
-    acc = labels[-1]
-    for k in range(len(labels) - 2, -1, -1): acc = x.m("SelectString", A=labels[k], B=acc, bPickA=x.eqi(i, k))
-    return acc
-
-
-def f_diag_text():
-    g = G(); x = X(g, "dx"); v = x.var
-    state = x.m("SelectString", A=x.m("SelectString", A="air (vert)", B="air", bPickA=v("Vert")), B="ground", bPickA=v("Airborne"))
-    slope = x.m("DegAcos", A=x.fmin(x.fmax(_z(x, v("Up")), -1.0), 1.0))
-    names_of = lambda i, labels: _pick(x, i, labels)
-    txt = _cat(x, "DeadSk8 probe   F6 off\n",
-               "phase ", names_of(v("Phase"), ["lying", "mount", "ride", "dismount"]), "   clip ", names_of(v("Clip"), CLIP_NAMES),
-               " ", _s(x, v("ClipPhase"), 2), "   crash ", names_of(v("LastCrash"), ["none", "stumble", "hard fall"]), "\n",
-               "speed ", _s(x, x.div(v("Speed"), 100.0)), " m/s   max ", _s(x, x.div(v("MaxSpeed"), 100.0)), " m/s\n",
-               "state ", state, "   wheels hit ", x.call(K_STR, "Conv_IntToString", InInt=v("Hits")), "\n",
-               "slope ", _s(x, slope, 0), " deg   heading z ", _s(x, _z(x, v("Fwd")), 2), "\n",
-               "height ", _s(x, x.div(_z(x, x.loc()), 100.0), 2), " m   last air ", _s(x, x.div(v("AirMax"), 100.0), 2), " m\n",
-               "bad landings ", x.call(K_STR, "Conv_IntToString", InInt=v("BadLand")), "   walls ",
-               x.call(K_STR, "Conv_IntToString", InInt=v("Walls")), "   glances ", x.call(K_STR, "Conv_IntToString", InInt=v("Glances")),
-               "   last meets ", names_of(v("LieKind"), R.LIE_NAMES), "   fps ", _s(x, x.div(1.0, x.fmax(v("LastDT"), 0.0001)), 0), "\n",
-               "charge ", _s(x, v("Charge"), 2), " s   crouch ", x.call(K_STR, "Conv_IntToString", InInt=v("CrouchLv")),
-               "   air ", _s(x, x.sel(v("Airborne"), v("AirT"), 0.0), 2), " s   last air ", _s(x, v("LastAir"), 2), " s\n",
-               "trick ", names_of(v("Trick"), R.TRICK_NAMES), " ", _s(x, v("TrickT"), 2), " s   queued ", names_of(v("TrickQ"), R.TRICK_NAMES),
-               "   last ", names_of(v("LastTrick"), R.TRICK_NAMES), "   tricks ", x.call(K_STR, "Conv_IntToString", InInt=v("Tricks")), "\n",
-               "landing ", names_of(v("LandKind"), ["soft", "clean", "hard"]), "   spin lock ",
-               x.m("SelectString", A="on", B="off", bPickA=v("SpinLock")), "   deck turned ", x.m("SelectString", A="yes", B="no", bPickA=v("DeckFlip")), "\n",
-               "grind ", names_of(v("Grind"), R.GRIND_NAMES), " ", x.m("SelectString", A="rail", B="edge", bPickA=v("GrindThin")),
-               "   hold ", names_of(v("Hold"), R.HOLD_NAMES), "   balance ", _s(x, v("Bal"), 2), "  ", _s(x, v("BalT"), 1), " s   ",
-               _s(x, x.div(v("GrindDist"), 100.0), 1), " m\n",
-               "grinds ", x.call(K_STR, "Conv_IntToString", InInt=v("Grinds")), "   manuals ", x.call(K_STR, "Conv_IntToString", InInt=v("Manuals")),
-               "   last ", names_of(v("LastGrind"), R.GRIND_NAMES), " ", _s(x, v("LastGrindT"), 1), " s ", _s(x, x.div(v("LastGrindD"), 100.0), 1),
-               " m   end ", names_of(v("Leave"), ["-", "edge end", "balance", "ollie", "stall"]), "   corners ",
-               x.call(K_STR, "Conv_IntToString", InInt=v("Corners")), "   armed ",
-               x.m("SelectString", A="yes", B="no", bPickA=v("GrindArm")), "\n",
-               "carry ", names_of(v("CarryPh"), ["-", "picking up", "on her back", "dropping"]), " ", _s(x, v("CarryT"), 2), " s   pose ",
-               x.m("SelectString", A="on", B="off", bPickA=x.call(K_SYS, "IsValid", Object=v("CarryPose"))), "   game wants ",
-               x.m("SelectString", A="yes", B="no", bPickA=v("GameWants")), "   picks ", x.call(K_STR, "Conv_IntToString", InInt=v("Picks")),
-               "   push top ", _s(x, R.PUSH_TOP / 100.0, 0), " m/s\n",
-               v("EscLine"), "\n",                                    # stage 7: every follower's board summed (Escort Line)
-               "sound ", _s(x, v("SoundVol"), 1), "   roll ", _s(x, v("SdRoll"), 2), "   grind ", _s(x, x.fmax(x.fmax(v("SdRail"), v("SdLedge")), v("SdSlide")), 2),
-               "   cues ", x.call(K_STR, "Conv_IntToString", InInt=v("SdCues")))
-    g.chain("entry", x.ret(Out=txt))
-    return fn("Diag Text", outputs=[param("Out", "string")], graph=g, pure=True)
-
-
-def f_diag_tick():
-    """Keeps the panel in the viewport while DiagOn (created once) and refreshes it every DIAG_REFRESH; tracks max speed and air height."""
-    g = G(); x = X(g, "dg"); v = x.var; dt = "@entry.DT"
-    stats = [x.setv("LastDT", dt), x.setv("MaxSpeed", x.fmax(v("MaxSpeed"), x.abs_(v("Speed")))),
-             x.setv("AirMax", x.sel(v("Airborne"), x.fmax(v("AirMax"), x.sub(v("PeakZ"), v("LaunchZ"))), v("AirMax"))),
-             x.setv("DiagLeft", x.sub(v("DiagLeft"), dt))]
-    bon = x.br(v("DiagOn"))
-    g.chain("entry", *stats, bon)
-    # on: create once, show once, refresh on time
-    bhv = x.br(x.call(K_SYS, "IsValid", Object=v("DiagHud")))
-    g.call("dg_cr", K_WBL, "Create", inp={"WidgetType": names.DIAG_CLASS, "OwningPlayer": _pc(x)})
-    g.cast("dg_cw", names.DIAG, "@dg_cr.ReturnValue", pure=False, miss="ignore")
-    bsh = x.br(x.not_(v("DiagShown")))
-    show = [x.do(E_USERWIDGET, "AddToViewport", self=v("DiagHud"), ZOrder="1000"), x.setv("DiagShown", True)]
-    bt = x.br(x.le(v("DiagLeft"), 0.0))
-    g.chain(bon + ":then", bhv); g.chain(bhv + ":else", "dg_cr", "dg_cw", x.setv("DiagHud", "@dg_cw.AsW DS Diag"), bsh)
-    g.chain(bhv + ":then", bsh); g.chain(bsh + ":then", *show, bt); g.chain(bsh + ":else", bt)
-    g.chain(bt + ":then", x.setv("DiagLeft", ST.DIAG_REFRESH),
-            x.do(names.DIAG_CLASS, "SetLines", self=v("DiagHud"), Lines=x.self_fn("Diag Text")))
-    g.chain(bon + ":else", x.do_self("Diag Off"))
-    return fn("Diag Tick", [param("DT", "float")], graph=g)
-
-
-def f_diag_off():
-    g = G(); x = X(g, "do"); v = x.var
-    b = x.br(x.and_(v("DiagShown"), x.call(K_SYS, "IsValid", Object=v("DiagHud"))))
-    g.chain("entry", b); g.chain(b + ":then", x.do(E_WIDGET, "RemoveFromParent", self=v("DiagHud")), x.setv("DiagShown", False))
-    return fn("Diag Off", graph=g)
 
 
 E_MID = E + "MaterialInstanceDynamic"
@@ -1417,7 +1332,7 @@ def f_draw_block():
     boff = x.br(v("DrawBlock"))
     g.chain("entry", bon); g.chain(bon + ":then", bme)
     g.chain(bme + ":then", x.do(E_ACTOR, "EnableInput", self=x.me(), PlayerController=_pc(x)), x.setv("DrawBlock", True), c,
-            x.setv("Fire Button Holding", False, cls=P_JODI, obj=jodi))
+            x.setv("Fire Button Holding", False, cls=P_CPB, obj=jodi))
     g.chain(bon + ":else", boff); g.chain(boff + ":then", x.do(E_ACTOR, "DisableInput", self=x.me(), PlayerController=_pc(x)), x.setv("DrawBlock", False))
     return fn("Draw Block", [param("On", "bool")], graph=g)
 
@@ -1546,7 +1461,18 @@ def f_carry_tick():
     bend = x.br(x.ge(v("CarryT"), C.PICK_T))
     attach = x.do(E_ACTOR, "K2_AttachToComponent", self=x.me(), Parent=_cmesh(x), SocketName=C.CARRY_SOCKET, LocationRule="KeepWorld",
                   RotationRule="KeepWorld", ScaleRule="KeepWorld", bWeldSimulatedBodies="false")
-    g.chain("entry", bv); g.chain(bv + ":then", s_t, x.do_self("Holster", Who=v("Carrier")), bph); g.chain(bv + ":else", x.do_self("Lay Down"))
+    # 2026-12-27 (as DeadInline, play test 2026-12-26): carrying it, Jodi wants her weapon (the wheel or a shortcut: wanna toggle weapon;
+    # the inventory's Use, X: Wanna Equip; bytecode Jodi.On Shortcut Triggered / Use Item From Bag / on input action Pose): the board goes
+    # at once (Vanish, not dropped) and nothing holsters any more, so the game draws as it would on foot. Read before Holster clears
+    # Wanna Equip. Picking up, dropping, followers: holstered as before
+    cg, jg = _jodi_cast(x, v("Carrier"))
+    bon = x.br(x.eqi(v("CarryPh"), CARRY_ON))
+    bgun = x.br(x.or_(x.var("Wanna Equip", cls=P_CPB, obj=jg), x.var("wanna toggle weapon", cls=P_JODI, obj=jg)))
+    hol = x.do_self("Holster", Who=v("Carrier"))
+    g.chain("entry", bv); g.chain(bv + ":then", s_t, bon); g.chain(bv + ":else", x.do_self("Lay Down"))
+    g.chain(bon + ":then", cg, bgun); g.chain(bon + ":else", hol); g.chain(cg + ":CastFailed", hol); g.chain(bgun + ":else", hol)
+    g.chain(bgun + ":then", x.setv("GunStows", x.addi(v("GunStows"), 1)), x.do_self("Vanish"))
+    g.chain(hol, bph)
     g.chain(bph + ":then", bpl); g.chain(bpl + ":then", x.do_self("Lay Down"))
     g.chain(bpl + ":else", put, bin_)
     g.chain(bin_ + ":then", pose, x.setv("CarryPose", "@%s.ReturnValue" % pose), bend); g.chain(bin_ + ":else", bend)
@@ -1589,7 +1515,8 @@ def event_graph():
     g.event("tk", E_ACTOR, "ReceiveTick")
     dt = x.fmin("@tk.DeltaSeconds", R.DT_MAX)
     bm = x.br(v("Mounted"))
-    dg = x.do_self("Diag Tick", DT=dt)
+    snd = x.do_self("Sound Step", DT=dt)                       # every branch of the tick ends here
+    dg = snd
     bl = x.br(v("LookDirty"))                                    # stage 2: a look from the caller
     bc = x.br(x.gti(v("CarryPh"), CARRY_NONE))                  # stage 5: picked up, carried or dropped
     bes = x.br(v("Escort"))                                     # stage 6: a follower's board (AltUI's BPI_AltUIVehicle)
@@ -1600,11 +1527,12 @@ def event_graph():
     # vehicle spots (2026-12-15): a board hanging in a map's rack (Racked) stays where the spot put it, no physics, until picked
     brk = x.br(v("Racked"))
     g.chain(bm + ":else", brk); g.chain(brk + ":then", dg); g.chain(brk + ":else", x.do_self("Idle Tick", DT=dt), dg)
-    g.chain(dg, x.do_self("Sound Step", DT=dt), x.do_self("Weapon Back Check"), x.do_self("Rag Tick", DT=dt), x.do_self("Fall Tilt Tick", DT=dt))   # stage 7: loops and one-shots; play test 3: the weapon
+    g.chain(snd, x.do_self("Weapon Back Check"), x.do_self("Rag Tick", DT=dt), x.do_self("Fall Tilt Tick", DT=dt))   # stage 7: loops and one-shots; play test 3: the weapon
     g.custom("hfo", HARD_OVER); g.chain("hfo", x.do_self("End Hold"))
     g.event("ep", E_ACTOR, "ReceiveEndPlay")                     # level change / Vanish: she must not stay attached or without input
-    g.chain("ep", x.do_self("Fall Tilt Off"), x.do_self("Unseat"), x.do_self("Free Game Dot"), x.do_self("Rag Off"), x.do_self("Carry Off"), x.do_self("Give Weapon Back"), x.do_self("End Hold"), x.do_self("Diag Off"),
-            x.do_self("Bal Off"))
+    ends = [x.do_self("Fall Tilt Off"), x.do_self("Unseat"), x.do_self("Free Game Dot"), x.do_self("Rag Off"), x.do_self("Carry Off"), x.do_self("Give Weapon Back"), x.do_self("End Hold"),
+            x.do_self("Bal Off")]
+    g.chain("ep", *ends)
     ds_bp_escort.events(g)                                       # stage 6: Follow, Disembark, Board, Dismiss
     # play test 2: while Draw Block has the board's input on (Jodi carries it), these keys never reach the game. Pressed and Released
     # both bound: an unbound Pressed is not taken (AltUI's BP_HeightInput)
@@ -1619,7 +1547,7 @@ def augments():
     return [blueprint(P_PC, mode="augment", variables=[var("Input Look Values", "struct:/Script/CoreUObject.Vector")]),
             blueprint(P_JODI, mode="augment", variables=[var("View Sensitivity", "float"), var("Input Enabled", "bool")],
                       functions=[fn("Set Input Control Enabled", [param("control", "bool")])]),       # stage 3: the game's input switch
-            # her shoes for the held pose (modtools internal design notes): ratio 0..1, sole lift in cm
+            # her shoes for the held pose (internal design notes): ratio 0..1, sole lift in cm
             blueprint(P_CPB, mode="augment", variables=[var("Heels Height Ratio", "float"), var("Heel Height", "float"),
                                                          # stage 5: what the game focuses (E is the game's then), her weapon (stowed while carrying)
                                                          var("Focus Item Component", "object:" + P_ITEMCOMP_C), var("in hand weapon", "object:" + P_WEAPON_C)]),
@@ -1627,10 +1555,11 @@ def augments():
             # (the kit's Jodi stub has them from AltUI's build; an augment skips what exists; never on Character_Player_Base: a child's
             # variable of the same name would not compile)
             blueprint(P_JODI, mode="augment", variables=[var("Wanna Use Focused Item", "bool"), var("Action Animation Name Next", "name"),
-                                                          var("Action Animation Name Current", "name"), var("Fire Button Holding", "bool")],
+                                                          var("Action Animation Name Current", "name"),
+                                                          var("wanna toggle weapon", "bool")],       # 2026-12-27: the wheel / shortcut's draw
                       functions=[fn("Holster Weapon", [param("immediately", "bool")])]),
             # play test 2: the weapon of any carrier (Jodi or a follower; names and types as in the game, an earlier map's swim_bp.py)
-            blueprint(P_CPB, mode="augment", variables=[var("Wanna Equip", "bool")],
+            blueprint(P_CPB, mode="augment", variables=[var("Wanna Equip", "bool"), var("Fire Button Holding", "bool")],   # as in the game
                       functions=[fn("Equip This Weapon", [param("weapon", "object:" + P_WEAPON_C)])]),
             blueprint(P_CNPC, mode="augment", functions=[fn("Ani Notify Grab Weapon", [param("equip", "bool")])]),
             # 2026-12-15: a follower down (Pilot Check): the game's ragdoll test and her health
@@ -1663,14 +1592,13 @@ def board_bp():
                   bAbsoluteRotation=True),
         component("Cam", E + "CameraComponent", "Arm", Mobility="Movable", FieldOfView="90.0"),
     ] + ds_bp_sound.components(component)          # stage 7: the loops' AudioComponents
-    vs = [var("Rider", "object:" + E_CHAR), var("Cmd", "int", default=str(CMD_NONE)), var("DiagOn", "bool"), var("Mounted", "bool"),
+    vs = [var("Rider", "object:" + E_CHAR), var("Cmd", "int", default=str(CMD_NONE)), var("Mounted", "bool"),
           var("SavedYaw", "bool"), var("Up", VEC), var("Fwd", VEC), var("Vel", VEC), var("Along", VEC), var("LipN", VEC), var("SumN", VEC), var("SumP", VEC),
           var("Speed", "float", default="0.0"), var("InThr", "float", default="0.0"), var("InBrk", "float", default="0.0"),
           var("InSteer", "float", default="0.0"), var("Hits", "int", default="0"), var("Airborne", "bool"), var("Vert", "bool"),
           var("LaunchZ", "float", default="0.0"), var("PeakZ", "float", default="0.0"), var("AirMax", "float", default="0.0"),
           var("MaxSpeed", "float", default="0.0"), var("BadLand", "int", default="0"), var("Walls", "int", default="0"),
-          var("LastDT", "float", default="0.0"), var("DiagLeft", "float", default="0.0"), var("DiagShown", "bool"),
-          var("DiagHud", "object:" + names.DIAG_CLASS),
+          var("LastDT", "float", default="0.0"),
           # stage 1
           var("Phase", "int", default=str(PH_IDLE)), var("Clip", "int", default="0"), var("ClipStart", "int", default="0"),
           var("ClipFrames", "int", default=str(P.clip_frames(CLIP_NAMES[0]))), var("ClipPhase", "float", default="0.5"),
@@ -1705,7 +1633,7 @@ def board_bp():
           var("Carrier", "object:" + E_CHAR), var("CarryPh", "int", default=str(CARRY_NONE)), var("CarryT", "float", default="0.0"), var("FallT", "float", default="-1.0"), var("FallRel0", ROT), var("FallWho", "object:" + E_CHAR),
           var("CarryMont", "object:" + E + "AnimMontage"), var("CarryPose", "object:" + E + "AnimMontage"), var("CarryIgn", "bool"),
           var("PickAfter", "bool"), var("StartLoc", VEC), var("StartRot", ROT), var("GameWants", "bool"),
-          var("Picks", "int", default="0"),
+          var("Picks", "int", default="0"), var("GunStows", "int", default="0"),             # 2026-12-27: put away for her weapon
           # play test 2: each axle's wheel normals, how the last flight met a surface, grind corners taken
           var("StowedWeapon", "object:" + P_WEAPON_C), var("StowedBy", "object:" + E_CHAR), var("DrawBlock", "bool"), var("Swallowed", "bool"),
           var("InPitch", "float", default="0.0"), var("InRoll", "float", default="0.0"), var("TiltF", VEC),
@@ -1731,7 +1659,7 @@ def board_bp():
           var("StampWords", "int", default="0"), var("StampSeq", "int", default="0")] + ds_bp_escort.variables() + ds_bp_sound.variables()
     fns = [f_mount(), f_unseat(), f_put_clear(), f_vanish(), f_start_mount(), f_do_command(), f_step_off(), f_throw_off(), f_read_input(), f_clear_input(),
            f_wheel_traces(), f_place(), f_ride_tick(), f_clip_step(), f_rider_tick(), f_idle_tick(), f_helm(), f_hold_pose(), f_drop_pose(),
-           f_play_fall(), f_end_hold(), f_diag_text(), f_diag_tick(), f_diag_off(), f_apply_look(), f_reset_tricks(), f_deck_pose(),
+           f_play_fall(), f_end_hold(), f_apply_look(), f_reset_tricks(), f_deck_pose(),
            f_game_input(), f_hold_game_input(), f_find_edge(), f_snap(), f_leave_grind(), f_grind_step(), f_start_manual(), f_manual_step(),
            f_press_grind(), f_air_grind(), f_balance_hud(), f_bal_off(), f_corner_snap(), f_hold_input(), f_fall_hurt(), f_start_ragdoll(),
            f_rag_tick(), f_rag_get_up(), f_rag_done(), f_rag_off(), f_stamp_it(), f_hold_game_dot(), f_free_game_dot()] + [f() for f in STAGE5_FUNCS] \

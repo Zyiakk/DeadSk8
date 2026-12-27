@@ -1,9 +1,5 @@
-"""Keys and constants of calling, camera and the diagnostic panel. Stage 2: the keys are settings (AltUI page, SG_DeadSk8); KEY_CALL
-and KEY_DIAG are their defaults."""
+"""Keys and constants of calling and the camera. Stage 2: the keys are settings (AltUI page, SG_DeadSk8); KEY_CALL is their default."""
 KEY_CALL = "J"            # call the board / get off (spec; free in the game and in our mods, checked 2026-12-14)
-KEY_DIAG = "F6"           # diagnostic panel on / off (F7, F8 belong to an earlier map's diagnostics, F9 is the game's screenshot);
-                          # play test 3: only for us - the key works only while DIAG_FILE exists (internal design notes)
-DIAG_FILE = "DeadSk8/Panel.txt"   # under Saved/SaveGames/; any content. No player has it: the panel is unreachable for them
 # 0.2.0: the board keys are settings too (AltUI Key fields, SG_DeadSk8; ui.KEY_FIELDS); these are their defaults (= 0.1.0)
 KEY_PUSH, KEY_BRAKE, KEY_LEFT, KEY_RIGHT = "W", "S", "A", "D"
 KEY_POP, KEY_TRICK = "SpaceBar", "LeftMouseButton"     # stage 3: hold to charge, release to pop; in the air the trick
@@ -14,7 +10,6 @@ LOOK_PITCH = (-60.0, 20.0)    # camera pitch limits while riding
 CAM_PITCH0 = -15.0        # camera pitch when she gets on
 CAM_FOLLOW = 3.0          # RInterpTo speed: without mouse input the camera turns to the board's heading
 CAM_FOLLOW_MIN = 0.3      # ... only while the heading's horizontal length is at least this (not on a vert wall)
-DIAG_REFRESH = 0.1        # s between panel updates
 # stage 1
 SPAWN_AHEAD = 30.0        # cm: a new board's centre this far ahead of her, its +Y along her facing (she steps on from the heel side)
 STEP_SIDE = 30.0          # cm: a clean step-off sets her down this far on the board's heel side (-Y)

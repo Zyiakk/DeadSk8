@@ -46,8 +46,8 @@ mouse buttons included).
 
 J and E do nothing for the board while she is not free: on another vehicle (a scooter, a ship), climbing, swimming or
 knocked down. The whole guide (every key, every trick, tips) is also a PDF: `docs/controls/DeadSk8-controls.pdf`. The page's tab **Controls** explains every key and trick in the game. While she
-rides or carries the board her weapon stays holstered (followers too); while she carries it the left and right mouse button, R, Q
-and X do nothing.
+rides the board her weapon stays holstered (followers too). Carrying it, she draws her weapon the usual ways (weapon wheel, X, Q,
+Use in the inventory): the board is put away first; the left and right mouse button and R do nothing then.
 
 ## Settings (AltUI, Mods tab, entry "DeadSk8")
 

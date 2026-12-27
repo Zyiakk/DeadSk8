@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2 (2026-12-27)
+
+Needs AltUI 3.5.0 or newer.
+
+- **Drawing a weapon while carrying the board**: the weapon wheel, X, Q and Use in the inventory now draw her weapon; the board is
+  put away first (it vanishes, as with holding J). Riding, the weapon stays holstered as before.
+- **Followers put their boards away with Jodi**: when she puts her board away, a follower carrying one puts it away too.
+
 ## 0.2.1 (2026-12-24)
 
 Needs AltUI 3.5.0 or newer (for the deck previews and for 100 decks).

@@ -17,6 +17,8 @@ dresses every board by its rider's or carrier's figure (stage 2), so a follower'
 - Escort Step(DT), every tick of an escort: its pilot gone: state 4, the board goes; state 0 -> 1 once riding; a carried board asked to
   drop (Board) asks again until it drops; state 2 -> 3 once the pilot is off (carrying it, or it lies when the pick failed); play test 3:
   in state 0 or 1 a board lying without her (a drop cut short, no ground) comes to her feet again and she gets on (Remounts).
+  Play test 2026-12-24: parked and carrying while Jodi has no board (JodiHas): state 4 and CMD_STOW (stowed like hers; AltUI forgets
+  it, a new one comes with Summon).
 - Summon(Pilot) -> Accepted: Escort Place (the ground SPAWN_AHEAD before his feet, across his facing, as the caller places Jodi's) and
   he gets on; state 1 at once (spec). No ground: false (AltUI destroys the board).
 - Follow(Target, Offset), Disembark (state 2: stops, gets off, carries the board), Board (state 0: drops it and gets on; a lying board
@@ -244,9 +246,16 @@ def f_escort_step():
     near = x.le(x.dist2d(x.loc(), x.loc(v("Pilot"))), C.REPICK_NEAR)
     brp = x.br(x.and_(x.eqi(v("EscState"), vh.ST_PARKED), x.not_(v("Fight")), x.not_(v("Mounted")), x.eqi(v("CarryPh"), BD.CARRY_NONE),
                       x.eqi(v("Cmd"), BD.CMD_NONE), x.not_(v("PilotBusy")), near))
+    # play test 2026-12-24 (DeadInline, the same here): Jodi stowed hers (no board of her own any more, JodiHas from the caller's Sync
+    # Looks): parked and carrying, she stows hers too (CMD_STOW: gone, her weapon back in EndPlay) and says state 4 at once, so AltUI
+    # forgets it and summons a fresh board when Jodi rides again
+    bst = x.br(x.and_(x.eqi(v("EscState"), vh.ST_PARKED), x.eqi(v("CarryPh"), BD.CARRY_ON), x.not_(v("JodiHas")), x.eqi(v("Cmd"), BD.CMD_NONE),
+                      x.not_(v("Fight")), x.not_(v("PilotBusy"))))
     g.chain("entry", bv)
     g.chain(bv + ":else", x.setv("EscState", vh.ST_GONE), x.do_self("Vanish"))
-    g.chain(bv + ":then", x.do_self("Pilot Check"), bdm)
+    g.chain(bv + ":then", x.do_self("Pilot Check"), bst)
+    g.chain(bst + ":then", x.setv("EscState", vh.ST_GONE), x.setv("Cmd", BD.CMD_STOW), x.setv("Stows", x.addi(v("Stows"), 1)))
+    g.chain(bst + ":else", bdm)
     g.chain(bdm + ":then", x.do_self("Unseat"), x.setv("Downs", x.addi(v("Downs"), 1)), bdc); g.chain(bdm + ":else", bdc)
     g.chain(bdc + ":then", x.do_self("Lay Down"), x.setv("Downs", x.addi(v("Downs"), 1)), bfr); g.chain(bdc + ":else", bfr)
     g.chain(bfr + ":then", x.setv("EscState", vh.ST_LANDING), x.setv("EscStop", True), x.setv("Fights", x.addi(v("Fights"), 1)), bfc)
@@ -311,7 +320,8 @@ def events(g):
 
 
 ESC_COUNTS = [("Tricks", "tricks"), ("Grinds", "grinds"), ("ApPops", "ollies"), ("Glances", "glances"), ("Catches", "catch-ups"),
-              ("RawCrash", "crashes cleared"), ("Remounts", "remounts"), ("Downs", "let go lying"), ("Fights", "fights"), ("Repicks", "picked up again")]          # (the board's counter, its label in F6's follower line; BP_DS_Caller's Escort Line)
+              ("RawCrash", "crashes cleared"), ("Remounts", "remounts"), ("Downs", "let go lying"), ("Fights", "fights"), ("Repicks", "picked up again"),
+              ("Stows", "stowed")]          # (the board's counter, its label)
 
 
 def functions(): return [f_auto_step(), f_catch_up(), f_escort_place(), f_pilot_check(), f_escort_step(), f_summon(), f_state()]
@@ -333,5 +343,5 @@ def variables():
             f("ApSlowT"), f("ApRevT"), var("ApHDir", VEC),
             # play test 3: the surface its air control aims at
             var("ApTiltN", VEC),
-            # stage 7: F6's follower line, written by BP_DS_Caller's Escort Line into the board whose panel is on
-            var("EscLine", "string")]
+            # play test 2026-12-24: Jodi has a board of her own (BP_DS_Caller's Sync Looks); none -> a parked, carried board is stowed too
+            var("JodiHas", "bool", default="true"), var("Stows", "int", default="0")]

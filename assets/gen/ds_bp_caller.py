@@ -2,7 +2,7 @@
 off (CMD_LEAVE; the board stays and rolls out); before a lying board (closer than MOUNT_R, slower than MOUNT_MAX, on the ground, nobody
 on it: hers or one put down) it orders it to take her (Rider, Cmd = CMD_MOUNT) and that board is hers from then on; otherwise a new one
 is spawned on the ground and her old board goes (CMD_GONE, only then) SPAWN_AHEAD in front of her, its +Y along her facing (yaw = hers
-- 90: she steps on from the heel side), and takes her. The diagnostic key switches the panel (DiagOn, mirrored onto her board every tick).
+- 90: she steps on from the heel side), and takes her.
 Only variables of the board are touched, never its functions. In the menus there is no Jodi: the cast fails and the key does nothing.
 Stage 2: the keys are settings; the looks per figure (PicOf, GripOf, OwnOf, by figure id, "" = Jodi) live in SG_DeadSk8. Every tick
 Sync Looks hands each board with a rider the look of that rider (Dress: picture loaded once per file and kept in PicCache, its fit,
@@ -22,7 +22,7 @@ E_NAVMOVE = "/Script/Engine.NavMovementComponent"
 USE_ACTION = "Use"               # the game's action of E (DefaultInput.ini): its keys are read from the input settings (rebinding counts)
 
 U_LAYOUT = "/Script/UMG.WidgetLayoutLibrary"
-STAMP_Z = 5                      # 0.2.0 task 7b: W_DS_Stamp's place in the viewport (under the diagnostic panel's 1000)
+STAMP_Z = 5                      # 0.2.0 task 7b: W_DS_Stamp's place in the viewport
 K_PATHS = "/Script/Engine.BlueprintPathsLibrary"; K_REND = "/Script/Engine.KismetRenderingLibrary"
 E_CANVAS = "/Script/Engine.Canvas"; E_TEX2D = "/Script/Engine.Texture2D"
 LIN = "struct:/Script/CoreUObject.LinearColor"
@@ -30,7 +30,6 @@ CAST_BOARD = "AsBP DS Board"
 DECK_DEFAULT = names.obj(names.TEX_DECK_DEFAULT)
 GRIP0 = "(R=%r,G=%r,B=%r,A=1.0)" % tuple(L.GRIP_DEFAULT)
 # saved settings (SG_DeadSk8 and the caller): (name, type, container, value type, default)
-# play test 3: the diagnostic key is no setting any more (no field, not saved; an old save's DiagKey is skipped on load)
 SETTINGS = [("CallKey", ST.KEY, "", None, ST.KEY_CALL),
             ("SoundVol", "float", "", None, "1.0"),           # stage 7: "Sound volume" (all boards)
             ("PicOf", "string", "map", "string", None), ("GripOf", "string", "map", LIN, None), ("OwnOf", "string", "map", "bool", None)] \
@@ -85,11 +84,9 @@ def f_load_settings():
     g.cast("ls_cast", names.SG, "@%s.ReturnValue" % ld, pure=False, miss="ignore")
     sg = "@ls_cast.AsSG DeadSk8"
     sets = [x.setv(n, x.var(n, cls=names.SG, obj=sg)) for n, *_ in SETTINGS]
-    # play test 3: the panel key (F6) works only while Saved/SaveGames/<DIAG_FILE> exists (ours; no player has it)
-    dg = x.setv("DiagAllowed", x.call(K_PATHS, "FileExists", InPath=x.call(K_STR, "Concat_StrStr", A=x.call(K_PATHS, "ProjectSavedDir"),
-                                                                            B="SaveGames/%s" % ST.DIAG_FILE)))
+    first = []
     ht = x.do_self("Help Texts")                     # 0.2.0: the Controls texts with the keys bound, with or without a save
-    g.chain("entry", dg, ex, b); g.chain(b + ":then", ld, "ls_cast", *sets, x.setv("LookRev", x.addi(x.var("LookRev"), 1)), ht)
+    g.chain("entry", *first, ex, b); g.chain(b + ":then", ld, "ls_cast", *sets, x.setv("LookRev", x.addi(x.var("LookRev"), 1)), ht)
     g.chain(b + ":else", ht)
     return fn("Load Settings", graph=g)
 
@@ -198,7 +195,8 @@ def f_dress():
 
 def f_sync_looks():
     """Every board with a rider (stage 5: or a carrier) shows the look of that figure: dressed anew when the figure or LookRev differ from
-    its own. Without a rider a board keeps what it shows. Stage 7: every board gets SoundVol (the page's "Sound volume")."""
+    its own. Without a rider a board keeps what it shows. Stage 7: every board gets SoundVol (the page's "Sound volume"); 2026-12-24
+    also JodiHas (Board valid: Jodi has a board of her own)."""
     g = G(); x = X(g, "sl")
     ga = x.do(K_GS, "GetAllActorsOfClass", ActorClass=names.BOARD_CLASS)
     fe = x.nid("fe"); g.foreach(fe, "@%s.OutActors" % ga)
@@ -212,7 +210,9 @@ def f_sync_looks():
     bs = x.br(stale)
     bv = x.br(x.call(K_SYS, "IsValid", Object=bd))
     sv = x.setv("SoundVol", x.var("SoundVol"), cls=names.BOARD, obj=bd)          # stage 7: every board plays at the page's volume
-    g.chain("entry", ga, fe); g.chain(fe, bv); g.chain(bv + ":then", sv, br)
+    # play test 2026-12-24: whether Jodi has a board of her own (an escort stows its carried board when she has none)
+    sh = x.setv("JodiHas", x.call(K_SYS, "IsValid", Object=x.var("Board")), cls=names.BOARD, obj=bd)
+    g.chain("entry", ga, fe); g.chain(fe, bv); g.chain(bv + ":then", sv, sh, br)
     g.chain(br + ":then", sf, bs); g.chain(bs + ":then", x.do_self("Dress", Board=bd, Fig=x.var("FigNow")))
     return fn("Sync Looks", graph=g)
 
@@ -389,30 +389,25 @@ def f_poll_keys():
     g = G(); x = X(g, "pk"); dt = "@entry.DT"
     bpc = x.br(x.call(K_SYS, "IsValid", Object=_pc(x)))
     fc = x.nid("f"); g.n(fc, "call_self", function="Fresh", inp={"Key": x.var("CallKey"), "Was": x.var("CallWas")})
-    fd = x.nid("f"); g.n(fd, "call_self", function="Fresh", inp={"Key": x.var("DiagKey"), "Was": x.var("DiagWas")})
     down = "@%s.Down" % fc
     s_act = x.setv("CallAct", x.self_fn("DS_KeyAct", T=x.var("CallT"), Down=down, Was=x.var("CallWas"), DT=dt))
     s_t = x.setv("CallT", x.self_fn("DS_KeyNext", T=x.var("CallT"), Down=down, Was=x.var("CallWas"), DT=dt))
     btap = x.br(x.eqi(x.var("CallAct"), C.KEY_TAP)); bhold = x.br(x.eqi(x.var("CallAct"), C.KEY_HOLD))
-    bd = x.br(x.and_("@%s.Out" % fd, x.var("DiagAllowed")))                         # play test 3: only with the diag file
     s_cw = x.setv("CallWas", down)
-    s_dw = x.setv("DiagWas", "@%s.Down" % fd)
     ud = x.do_self("Use Down"); bu = x.br(x.and_(x.var("UseNow"), x.not_(x.var("UseWas")))); s_uw = x.setv("UseWas", x.var("UseNow"))
     bb = x.br(x.call(K_SYS, "IsValid", Object=x.var("Board")))
-    mirror = x.setv("DiagOn", x.var("DiagOn"), cls=names.BOARD, obj=x.var("Board"))
-    # 0.2.0: her keys and riding options onto her board, every tick as DiagOn (followers' boards keep their defaults: no keys read)
+    # 0.2.0: her keys and riding options onto her board, every tick (followers' boards keep their defaults: no keys read)
     mirror_more = [x.setv(k, x.var(k), cls=names.BOARD, obj=x.var("Board")) for k in BOARD_SETTINGS] \
         + [x.setv("TurnMul", x.div(x.var(UI.TURN), 100.0), cls=names.BOARD, obj=x.var("Board"))] \
         + [x.setv("TopSpeed", x.mul(x.var(UI.TOP), 100.0), cls=names.BOARD, obj=x.var("Board"))] \
         + [x.setv(UI.CAM_ZOOM, x.var(UI.CAM_ZOOM), cls=names.BOARD, obj=x.var("Board"))]   # 2026-12-18: the arm length factor (Cam Zoom)
     g.chain("entry", bpc); g.chain(bpc + ":then", s_act, s_t, s_cw, btap)
     g.chain(btap + ":then", x.do_self("Call Board"), bhold); g.chain(btap + ":else", bhold)
-    g.chain(bhold + ":then", x.do_self("Call Hold"), bd); g.chain(bhold + ":else", bd)
-    g.chain(bd + ":then", x.setv("DiagOn", x.not_(x.var("DiagOn"))), s_dw); g.chain(bd + ":else", s_dw)
-    g.chain(s_dw, ud, bu); g.chain(bu + ":then", x.do_self("Use Press"), s_uw); g.chain(bu + ":else", s_uw)
-    bdo = x.br(x.var("DiagOn"))                                                  # stage 7: F6's follower line
+    after_hold, mirrors = ud, mirror_more
+    g.chain(bhold + ":then", x.do_self("Call Hold"), after_hold); g.chain(bhold + ":else", after_hold)
+    g.chain(ud, bu); g.chain(bu + ":then", x.do_self("Use Press"), s_uw); g.chain(bu + ":else", s_uw)
     et = x.do_self("Escort Turn")                                                # 2026-12-18: followers take her Turning above 100 %
-    g.chain(s_uw, et, bb); g.chain(bb + ":then", mirror, *mirror_more, bdo); g.chain(bdo + ":then", x.do_self("Escort Line"))
+    g.chain(s_uw, et, bb); g.chain(bb + ":then", *mirrors)
     return fn("Poll Keys", [param("DT", "float")], graph=g)
 
 
@@ -440,23 +435,6 @@ def f_cam_zoom():
     return fn("Cam Zoom", graph=g)
 
 
-def f_escort_line():
-    """Stage 7 (open point of ds-test-6): F6's summary of every follower's board (Escort): how many and their counters summed, written
-    into her board's EscLine while the panel is on (Poll Keys; a board cannot cast to its own class while BPGen first creates it)."""
-    g = G(); x = X(g, "el"); v = x.var
-    ga = x.do(K_GS, "GetAllActorsOfClass", ActorClass=names.BOARD_CLASS)
-    fe = x.nid("fe"); g.foreach(fe, "@%s.OutActors" % ga)
-    c = x.nid("cs"); g.cast(c, names.BOARD, "@%s.Array Element" % fe, pure=True); bd = "@%s.%s" % (c, CAST_BOARD)
-    b = x.br(x.and_(x.call(K_SYS, "IsValid", Object=bd), _bvar(x, "Escort", bd)))
-    zero = [x.setv("EscN", 0)] + [x.setv("Esc" + k, 0) for k, _ in ESC_COUNTS]
-    add = [x.setv("EscN", x.addi(v("EscN"), 1))] + [x.setv("Esc" + k, x.addi(v("Esc" + k), _bvar(x, k, bd))) for k, _ in ESC_COUNTS]
-    i2s = lambda n: x.call(K_STR, "Conv_IntToString", InInt=v(n))
-    txt = x.call(K_STR, "Concat_StrStr", A="followers ", B=i2s("EscN"))
-    for k, label in ESC_COUNTS:
-        txt = x.call(K_STR, "Concat_StrStr", A=txt, B=x.call(K_STR, "Concat_StrStr", A="   %s " % label, B=i2s("Esc" + k)))
-    g.chain("entry", *zero, ga, fe); g.chain(fe, b); g.chain(b + ":then", *add)
-    g.chain(fe + ":Completed", x.setv("EscLine", txt, cls=names.BOARD, obj=x.var("Board")))
-    return fn("Escort Line", graph=g)
 
 
 def f_escort_turn():
@@ -477,7 +455,7 @@ def f_escort_turn():
 
 # ---------------------------------------------------------------------------------------------------------------- vehicle spots
 def f_scan_spots():
-    """Vehicle spots (schema: modtools internal design notes): every actor tagged spots.SPOT_TAG (a map's TargetPoint) gets a
+    """Vehicle spots (schema: internal design notes): every actor tagged spots.SPOT_TAG (a map's TargetPoint) gets a
     board. Its Key=Value tags in any case (the cooked game hands an FName back in the first spelling registered): Pose, Color (the
     grip), Deck; others are ignored. Runs once at BeginPlay: the loader starts us after every placed actor of the map began play."""
     g = G(); x = X(g, "sc")
@@ -798,9 +776,7 @@ def event_graph():
 
 def variables():
     return _settings_vars() + [
-        var("Board", "object:" + names.BOARD_CLASS), var("CallWas", "bool"), var("DiagWas", "bool"), var("DiagOn", "bool"),
-        # play test 3: the panel key is fixed (KEY_DIAG) and works only with the diag file (Load Settings)
-        var(UI.DIAG_KEY, ST.KEY, default=ST.KEY_DIAG), var("DiagAllowed", "bool"),
+        var("Board", "object:" + names.BOARD_CLASS), var("CallWas", "bool"),
         var("Fig", "string", default=L.JODI), var("FigNow", "string"), var("FigTmp", "string"), var("LookRev", "int", default="0"),
         var("PicCache", "string", "map", value_type="object:" + E_TEX2D), var("SaveDue", "bool"),
         var("HelpOf", "string", "map", value_type="string"),            # 0.2.0: the Controls texts with the keys bound (Help Texts)
@@ -823,10 +799,11 @@ def variables():
 
 
 def caller_bp():
-    return blueprint(names.CALLER, E_ACTOR, variables=variables(), event_graph=event_graph(), defaults={"bCanBeDamaged": False},
+    vs, extra = variables(), []
+    return blueprint(names.CALLER, E_ACTOR, variables=vs, event_graph=event_graph(), defaults={"bCanBeDamaged": False},
                      interfaces=[mu.INTERFACE, mu.FIGURE_INTERFACE],
                      functions=[f_load_settings(), f_save_settings(), f_save_soon(), f_changed(), f_help_texts(), f_pic_tex(), f_ensure_folder(), f_dress(),
-                                f_sync_looks(), f_fresh(), f_find_lying(), f_call_board(), f_drop_board(), f_call_hold(), f_use_down(), f_use_press(), f_jodi_free(), f_poll_keys(), f_cam_zoom(), f_escort_line(), f_escort_turn(), f_scan_spots(), f_spot_board(), f_dress_spot(), f_own_pic(), f_spot_own_pic(),
+                                f_sync_looks(), f_fresh(), f_find_lying(), f_call_board(), f_drop_board(), f_call_hold(), f_use_down(), f_use_press(), f_jodi_free(), f_poll_keys(), f_cam_zoom(), f_escort_turn(), f_scan_spots(), f_spot_board(), f_dress_spot(), f_own_pic(), f_spot_own_pic(),
                                 f_get_value(), f_get_color(), f_get_text(), f_get_key(), f_get_greyed(),
-                                f_stamp_check(), f_stamp_tex(), f_stamp_start(), f_stamp_tick()] + ds_bp_look.functions()
+                                f_stamp_check(), f_stamp_tex(), f_stamp_start(), f_stamp_tick()] + extra + ds_bp_look.functions()
                                + ds_bp_carry.functions("caller") + ds_bp_vspot.functions() + ds_bp_stamp.functions("caller"))

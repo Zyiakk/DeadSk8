@@ -2,7 +2,7 @@
 animations are ours (posed by script); the skeleton they are imported on is the game's own asset, named by path and never packed.
   python3 scripts/deadsk8/anims.py spec [<dir with the FBX files>]   -> anims.json + manifest.txt there (default build/deadsk8/anim),
                                                                          run with BPGen -manifest=<dir>/manifest.txt
-How the game puts heels on her (modtools internal design notes): her animations are made for the highest heel; her AnimBP
+How the game puts heels on her (internal design notes): her animations are made for the highest heel; her AnimBP
 turns each foot and ball back towards flat, weighted (1 - ratio), and lifts the mesh by the sole's thickness. A_DS_Ride carries the
 curves "Ignore Heel" and "Ignore Heel Blend" = 1 over its whole length (no lift, no flattening) and sets her feet itself per shoe
 block; the falls and stage 5's A_DS_Pick, A_DS_Carry, A_DS_Drop carry no curves (made for the highest heel, the game does the heels). fbx_sha1 makes BPGen import a changed file."""

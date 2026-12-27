@@ -1,8 +1,8 @@
 # Copy to config.sh and adjust. scripts/build.sh sources config.sh.
 _W="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export W="$_W" BUILD="$_W/build" DEADSK8_DEV="$_W"; unset _W
-export TKA_WORKBENCH="${TKA_WORKBENCH:-$(cd "$(dirname "$(dirname "$W")")/workbench" 2>/dev/null && pwd || echo "$W/build")}"   # shared workbench folder (cook project, tools); without one, build/ is used
-export TKA_DATA="${TKA_DATA:-$(cd "$(dirname "$(dirname "$W")")/data" 2>/dev/null && pwd || echo "$W/build")}"   # irreplaceable data, if kept apart
+export TKA_WORKBENCH="${TKA_WORKBENCH:-$W/build}"   # shared workbench folder (cook project, tools); without one, build/ is used
+export TKA_DATA="${TKA_DATA:-$W/build}"   # irreplaceable data, if kept apart
 export EXTRACTED="${EXTRACTED:-$W/build/extracted}"   # extracted game files (kit rig, game references): a shared folder if you keep one
 export ALTUI_DEV="$HOME/src/AltUI"                                   # an AltUI checkout: bpgen, scripts (ue.sh, edtest.sh, wincook.sh, pak library), tools/bpdump
 export TOOLS_DEV="$HOME/src/modtools"                               # provides scripts/verify_modpak.py

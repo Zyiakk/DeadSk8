@@ -2,14 +2,12 @@
 import os
 
 MOD = "DeadSk8"
-VERSION = "0.2.1"          # the release (versions/<VERSION>/, CHANGELOG.md, tag v<VERSION>); the mod table shows 0.1
+VERSION = "0.2.2"          # the release (versions/<VERSION>/, CHANGELOG.md, tag v<VERSION>); the mod table shows 0.1
 ROOT = "/Game/Mod/" + MOD
 BOARD = ROOT + "/BP_DS_Board"
 BOARD_CLASS = BOARD + ".BP_DS_Board_C"
 CALLER = ROOT + "/BP_DS_Caller"
 CALLER_CLASS = CALLER + ".BP_DS_Caller_C"
-DIAG = ROOT + "/W_DS_Diag"
-DIAG_CLASS = DIAG + ".W_DS_Diag_C"
 BALANCE = ROOT + "/W_DS_Balance"          # stage 4: the balance bar of grinds and manuals
 BALANCE_CLASS = BALANCE + ".W_DS_Balance_C"
 STAMP = ROOT + "/W_DS_Stamp"              # 0.2.0 task 7b: the trick stamp (scripts/deadsk8/stamp.py), shown by the caller
@@ -62,9 +60,10 @@ def build_dir(w): return os.path.join(w, "build", "deadsk8")
 def pak_assets():
     """Every asset the pak holds, relative to ROOT without extension (build.sh checks the pak list, verify_cooked.py the cooked pak)."""
     rel = lambda p: p[len(ROOT) + 1:]
-    return [rel(p) for p in (BOARD, CALLER, DIAG, BALANCE, SPOT, MESH_BOARD, SG, TEX_DECK_DEFAULT, STAMP)] + [rel(p) for p in ANIMS] + [rel(SLOT_MATS[s]) for s in SLOTS] \
+    out = [rel(p) for p in (BOARD, CALLER, BALANCE, SPOT, MESH_BOARD, SG, TEX_DECK_DEFAULT, STAMP)] + [rel(p) for p in ANIMS] + [rel(SLOT_MATS[s]) for s in SLOTS] \
         + [rel(TEX + "/" + t) for t, _ in TEXTURES] + [rel(p) for p in STAMP_TEX] + ["TKA_BlueprintLoader", "TKA_Mod_Table", "AltUI_Entries", "AltUI_Fields", "AltUI_Vehicles"] \
         + _sound_assets()
+    return out
 
 
 def _sound_assets():

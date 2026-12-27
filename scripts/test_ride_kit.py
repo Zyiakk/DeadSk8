@@ -5,7 +5,7 @@ numbers, 0.05 per component for vectors, 0.001 for unit vectors (ride.UNIT_FUNCS
 caller relies on (board starts unmounted with Cmd 0; caller without board), and the rider's three animations: on the game's
 skeleton, their lengths ((frames - 1) / FPS, the time of the last key) and A_DS_Ride's two heel curves.
 Stage 2: the look's pure functions DS_DeckFitA / DS_DeckFitB / DS_FigureId of BP_DS_Caller against look.kit_cases(); the caller implements
-BPI_AltUIMod and BPI_AltUIModFigure and answers AltUI with its defaults (Jodi: keys J / F6, "Like Jodi" 1 and greyed, the built-in
+BPI_AltUIMod and BPI_AltUIModFigure and answers AltUI with its defaults (Jodi: her keys, "Like Jodi" 1 and greyed, the built-in
 picture, the default grip); SG_DeadSk8's keys; AltUI's two tables on AltUI's row structs with exactly ui.py's rows, cell by cell;
 the board starts without a look (LookRev -1, LookFig "?"). Stage 5: carry.kit_cases() (key on the caller, tables on the board), the
 spot loads, the three new animations (lengths, skeleton, no curves). Stage 7: sound.kit_cases() on the board; the waves and their
@@ -123,9 +123,6 @@ def look_checks(caller, board):
            (ST.TOP_MS_DEFAULT, ST.TURN_PCT_DEFAULT) + tuple(d for _, _, _, d in UI.TOGGLES))
     expect("save game camera zoom", round(float(prop(sg, UI.CAM_ZOOM)), 3), ST.CAM_ZOOM_DEFAULT)      # 2026-12-18: old saves load 1.0
     expect("board camera defaults", (bool(prop(board, "CamFollowOn")), round(float(prop(board, UI.CAM_ZOOM)), 3)), (True, ST.CAM_ZOOM_DEFAULT))
-    # play test 3: the panel key is no setting: not in the save game; the caller keeps F6, live only with the diag file
-    expect("save game has no panel key", _has(sg, "DiagKey"), False)
-    expect("caller panel key / allowed", (key_name(prop(caller, UI.DIAG_KEY)), bool(prop(caller, "DiagAllowed"))), ("F6", False))
     expect("board starts without a look", (int(prop(board, "LookRev")), str(prop(board, "LookFig")), bool(prop(board, "LookDirty"))), (-1, "?", False))
     report("T_DS_DeckDefault loads", unreal.load_asset(names.TEX_DECK_DEFAULT) is not None)
     lib = unreal.DataTableFunctionLibrary
@@ -216,7 +213,6 @@ def main():
     caller = unreal.get_default_object(unreal.load_class(None, names.CALLER_CLASS))
     report("caller has no board", prop(caller, "Board") is None)
     look_checks(caller, cdo)
-    report("W_DS_Diag loads", unreal.load_class(None, names.DIAG_CLASS) is not None)
     report("W_DS_Balance loads", unreal.load_class(None, names.BALANCE_CLASS) is not None)                 # stage 4
     expect("board starts without a grind", (int(prop(cdo, "Grind")), int(prop(cdo, "Hold")), bool(prop(cdo, "GrindLock"))), (0, 0, False))
     anim_checks()

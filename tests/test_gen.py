@@ -79,11 +79,6 @@ class PoseFuncsTest(unittest.TestCase):
         for c in ("6.0", "30.0", "71", "4.0"): self.assertNotIn(c, src, c)
 
 
-class DiagTest(unittest.TestCase):
-    def test_panel(self):
-        import ds_bp_diag as D
-        bp = D.panel()
-        self.assertEqual(bp["path"], names.DIAG); self.assertEqual(set(funcs(bp)), {"SetLines"})
 
 
 class BoardTest(unittest.TestCase):
@@ -98,14 +93,9 @@ class BoardTest(unittest.TestCase):
         self.assertIn("X=%r,Y=%r,Z=%r" % B.cm(B.SEAT), str(c["Seat"]))
         self.assertIn("NoCollision", str(c["Deck"]))
 
-    def test_vanish_switches_the_panel_off(self):
-        t = text(funcs(self.bp)["Vanish"])
-        self.assertIn('"DiagOn"', t)
-        self.assertIn('"Diag Off"', t)
-        self.assertLess(t.index('"DiagOn"'), t.index('"Diag Off"'))
 
     def test_interface_to_the_caller(self):
-        self.assertTrue({"Rider", "Cmd", "DiagOn", "Mounted", "Speed", "Airborne"} <= vars_(self.bp))
+        self.assertTrue({"Rider", "Cmd", "Mounted", "Speed", "Airborne"} <= vars_(self.bp))
         self.assertEqual((self.BD.CMD_NONE, self.BD.CMD_MOUNT, self.BD.CMD_LEAVE, self.BD.CMD_GONE), (0, 1, 2, 3))
 
     def test_states(self):
@@ -114,7 +104,7 @@ class BoardTest(unittest.TestCase):
 
     def test_functions(self):
         want = {"Hold Game Dot", "Free Game Dot", "Mount", "Unseat", "Vanish", "Do Command", "Read Input", "Clear Input", "Wheel Traces", "Ride Tick", "Place", "Helm",
-                "Diag Text", "Diag Tick", "Diag Off", "Hold Pose", "Drop Pose", "Play Fall", "Throw Off", "Step Off", "Start Mount",
+                "Hold Pose", "Drop Pose", "Play Fall", "Throw Off", "Step Off", "Start Mount",
                 "Rider Tick", "Idle Tick", "Clip Step", "End Hold", "Apply Look", "Reset Tricks", "Deck Pose", "Game Input",
                 "Hold Game Input", "Find Edge", "Snap", "Leave Grind", "Grind Step", "Start Manual", "Manual Step", "Press Grind", "Air Grind",
                 "Balance Hud", "Bal Off", "Corner Snap",
@@ -350,9 +340,6 @@ class BoardTest(unittest.TestCase):
         t = text(funcs(self.bp)["Helm"])
         self.assertIn('"LookIdle"', t); self.assertIn('"%r"' % float(ST.CAM_IDLE), t)
 
-    def test_diag_lines(self):
-        t = text(funcs(self.bp)["Diag Text"])
-        for k in ("phase ", "clip ", "crash ", "charge ", "trick ", "last air ", "landing ", "spin lock "): self.assertIn(k, t)
 
     def test_no_call_to_the_caller(self):
         for name, f in funcs(self.bp).items():
@@ -440,9 +427,10 @@ class CallerTest(unittest.TestCase):
 
     def test_functions(self):
         import modui as mu
-        self.assertEqual(set(funcs(self.bp)), {"Poll Keys", "Call Board", "Fresh", "Find Lying", "Drop Board", "Load Settings", "Save Settings",
+        got = set(funcs(self.bp))
+        self.assertEqual(got, {"Poll Keys", "Call Board", "Fresh", "Find Lying", "Drop Board", "Load Settings", "Save Settings",
                                                "Save Soon", "Look Changed", "Help Texts", "Pic Tex", "Ensure Folder", "Dress", "Sync Looks",
-                                               "Call Hold", "Use Down", "Use Press", "Jodi Free", "Escort Line", "Escort Turn", "Cam Zoom", "Scan Spots", "Spot Board", "Dress Spot", "Own Pic", "Spot Own Pic",
+                                               "Call Hold", "Use Down", "Use Press", "Jodi Free", "Escort Turn", "Cam Zoom", "Scan Spots", "Spot Board", "Dress Spot", "Own Pic", "Spot Own Pic",
                                                mu.GET_VALUE, mu.GET_COLOR, mu.GET_TEXT, mu.GET_KEY, mu.GET_GREYED} | set(L.BP_FUNCS) | set(C.CALLER_FUNCS)
                          | set(SPT.BP_FUNCS)           # vehicle spots (2026-12-15)
                          | {"Stamp Check", "Stamp Start", "Stamp Tick", "Stamp Tex"} | set(SM.CALLER_FUNCS))     # 0.2.0 task 7b
@@ -486,25 +474,24 @@ class CallerTest(unittest.TestCase):
 
     def test_keys(self):
         t = text(self.bp)
-        self.assertIn('"%s"' % ST.KEY_CALL, t); self.assertIn('"%s"' % ST.KEY_DIAG, t); self.assertNotIn("Gamepad", t)
+        self.assertIn('"%s"' % ST.KEY_CALL, t); self.assertNotIn("Gamepad", t)
         pk = text(funcs(self.bp)["Poll Keys"])            # stage 2: the keys are settings
-        self.assertIn('"CallKey"', pk); self.assertIn('"DiagKey"', pk)
+        self.assertIn('"CallKey"', pk)
         self.assertIn('"Key_IsValid"', text(funcs(self.bp)["Fresh"]))
 
     def test_altui(self):
         import modui as mu
         self.assertEqual(self.bp["interfaces"], [mu.INTERFACE, mu.FIGURE_INTERFACE])
         t = text(self.bp)
-        for k in (UI.LIKE_JODI, UI.PICTURE, UI.GRIP, UI.DROP, UI.CALL_KEY, UI.DIAG_KEY): self.assertIn('"%s"' % k, t)
+        for k in (UI.LIKE_JODI, UI.PICTURE, UI.GRIP, UI.DROP, UI.CALL_KEY): self.assertIn('"%s"' % k, t)
         ev = text(self.bp["event_graph"])
         for e in (mu.ON_FIGURE, mu.ON_CHANGED, mu.ON_TEXT, mu.ON_COLOR, mu.ON_KEY): self.assertIn('"%s"' % e, ev)
 
     def test_save_game_holds_the_settings(self):
         import ds_bp_caller as C
         sg = C.save_game(); self.assertEqual(sg["path"], names.SG)
-        self.assertEqual([v["name"] for v in sg["variables"]][:5], ["CallKey", "SoundVol", "PicOf", "GripOf", "OwnOf"])   # play test 3: no DiagKey
-        self.assertNotIn("DiagKey", [v["name"] for v in sg["variables"]])
-        self.assertTrue({"CallKey", "DiagKey", "DiagAllowed", "PicOf", "GripOf", "OwnOf"} <= vars_(self.bp))
+        self.assertEqual([v["name"] for v in sg["variables"]][:5], ["CallKey", "SoundVol", "PicOf", "GripOf", "OwnOf"])
+        self.assertTrue({"CallKey", "PicOf", "GripOf", "OwnOf"} <= vars_(self.bp))
 
     def test_looks_go_to_the_board_as_variables(self):
         d = funcs(self.bp)["Dress"]
@@ -549,7 +536,7 @@ class BuildTest(unittest.TestCase):
         import gen_deadsk8 as GEN
         paths = [a["path"] for a in GEN.build()]
         i = paths.index
-        self.assertLess(i(names.DIAG), i(names.BOARD)); self.assertLess(i(names.BOARD), i(names.CALLER)); self.assertLess(i(names.SG), i(names.CALLER))
+        self.assertLess(i(names.BOARD), i(names.CALLER)); self.assertLess(i(names.SG), i(names.CALLER))
         for t in ("/AltUI_Entries", "/AltUI_Fields"): self.assertLess(i(names.CALLER), i(names.ROOT + t), t)
         for t in ("/TKA_BlueprintLoader", "/TKA_Mod_Table"): self.assertLess(i(names.CALLER), i(names.ROOT + t), t)
         self.assertLess(i(names.BOARD), i(names.SPOT)); self.assertLess(i(names.SPOT), i(names.CALLER))       # stage 5
@@ -728,7 +715,7 @@ class FollowerTest(unittest.TestCase):
 
 
 class SoundTest(unittest.TestCase):
-    """Stage 7: the board's sounds and the follower line in F6."""
+    """Stage 7: the board's sounds."""
     @classmethod
     def setUpClass(cls):
         import gen_deadsk8 as GD
@@ -760,11 +747,6 @@ class SoundTest(unittest.TestCase):
         self.assertIn('"SoundVol"', text(funcs(self.caller)[__import__("modui").GET_VALUE]))
         self.assertIn('"SoundVol"', text(self.caller["event_graph"]))
 
-    def test_f6_shows_the_followers(self):
-        self.assertTrue(calls_self(funcs(self.caller)["Poll Keys"], "Escort Line"))
-        self.assertIn('"EscLine"', text(funcs(self.board)["Diag Text"]))
-        t = text(funcs(self.caller)["Escort Line"])
-        for k in ("RawCrash", "Catches", "ApPops", "Glances", "Tricks", "Grinds", "GetAllActorsOfClass"): self.assertIn(k, t, k)
 
     def test_followers_take_her_turning_above_100(self):
         self.assertTrue(calls_self(funcs(self.caller)["Poll Keys"], "Escort Turn"))
@@ -793,12 +775,32 @@ class SoundTest(unittest.TestCase):
         for a in SN.pak_assets(): self.assertIn(a, names.pak_assets())
 
 
+class GunWhileCarryingTest(unittest.TestCase):
+    """2026-12-27 (as DeadInline's play test 2026-12-26): carrying the board, Jodi draws her weapon the game's ways (wheel, X, Q, the
+    inventory's Use): the board goes at once (Vanish), nothing holsters. Fire, aim and reload stay taken while she carries it."""
+    def setUp(self):
+        import ds_bp_board as BD
+        self.BD = BD; self.f = funcs(BD.board_bp())["Carry Tick"]; self.t = text(self.f)
+
+    def test_wanting_the_weapon_puts_the_board_away(self):
+        for s in ('"Wanna Equip"', '"wanna toggle weapon"', '"Vanish"', '"GunStows"', '"Holster"'): self.assertIn(s, self.t)
+        self.assertTrue(calls_self(self.f, "Vanish"))
+
+    def test_x_and_q_reach_the_game(self):
+        for k in ("X", "Q"): self.assertNotIn(k, self.BD.DRAW_KEYS)
+        for k in ("LeftMouseButton", "RightMouseButton", "R"): self.assertIn(k, self.BD.DRAW_KEYS)
+
+    def test_jodi_stub_knows_the_wheel_flag(self):
+        jodi = [a for a in self.BD.augments() if a["path"].endswith("/Jodi") and "wanna toggle weapon" in vars_(a)]
+        self.assertEqual(len(jodi), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 
 
 class PlayTest3Test(unittest.TestCase):
-    """Play test 3 (2026-12-15): the weapon stays away the whole ride, a follower always gets on, F6 is ours only."""
+    """Play test 3 (2026-12-15): the weapon stays away the whole ride, a follower always gets on."""
     def setUp(self):
         import ds_bp_board as BD, ds_bp_caller as CA
         self.BD = BD; self.bp = BD.board_bp(); self.fs = funcs(self.bp); self.caller = CA.caller_bp()
@@ -835,16 +837,6 @@ class PlayTest3Test(unittest.TestCase):
         for k in ('"Mounted"', '"CarryPh"', '"Cmd"', '"EscState"'): self.assertIn(k, cond)
         self.assertIn("Remounts", vars_(self.bp))
 
-    def test_diag_is_ours_only(self):
-        self.assertNotIn(UI.DIAG_KEY, [k for k, *_ in UI.FIELDS]); self.assertEqual(UI.KEYS[0], UI.CALL_KEY)
-        self.assertNotIn(UI.DIAG_KEY, UI.KEYS)
-        self.assertFalse(any("F6" in (a + b + c) or "iagnos" in (a + b + c) for a, b, c in UI.HELP))
-        lf = text(funcs(self.caller)["Load Settings"])
-        self.assertIn('"FileExists"', lf); self.assertIn(ST.DIAG_FILE, lf); self.assertIn('"DiagAllowed"', lf)
-        self.assertIn('"DiagAllowed"', text(funcs(self.caller)["Poll Keys"]))
-        self.assertNotIn(UI.DIAG_KEY, text(funcs(self.caller)["Get AltUI Key"]))
-        for f in ("README.md", os.path.join("docs", "controls", "controls.html")):
-            src = open(os.path.join(W, f)).read(); self.assertNotIn("F6", src, f); self.assertNotIn("iagnostic", src, f)
 
 
 class PlayTest4Test(unittest.TestCase):
@@ -865,6 +857,21 @@ class PlayTest4Test(unittest.TestCase):
         f = self.fs["Pilot Check"]
         self.assertEqual([n["in"]["BoneName"] for n in calls(f, "IsSimulatingPhysics")], ["pelvis"])
         self.assertTrue(calls(f, "GetCurrentActiveMontage")); self.assertIn('"Pose"', text(f)); self.assertIn('"Mounted"', text(f))
+
+    def test_escort_stows_when_jodi_has_none(self):
+        """Play test 2026-12-24: Jodi stowed hers, the followers kept theirs on their backs. Sync Looks hands every board JodiHas (Jodi's
+        Board valid); Escort Step, parked and carrying without hers (no fight, not busy): state 4 and CMD_STOW, before anything else."""
+        import vehicles as vh, ds_bp_caller as CB
+        f = self.fs["Escort Step"]
+        st = [n for n in sets(f, "Cmd") if n["in"]["Cmd"] == str(self.BD.CMD_STOW) or n["in"]["Cmd"] == self.BD.CMD_STOW]
+        self.assertEqual(len(st), 1)
+        br = [n for n in f["graph"]["nodes"] if n["kind"] == "branch" and reaches(f, n["id"], st[0]["id"]) and "JodiHas" in text(n)+text(f)]
+        self.assertTrue(br)
+        self.assertIn('"JodiHas"', text(f)); self.assertTrue(sets(f, "Stows")); self.assertTrue({"JodiHas", "Stows"} <= vars_(self.bp))
+        self.assertTrue([n for n in sets(f, "EscState") if str(n["in"]["EscState"]) == str(vh.ST_GONE) and reaches(f, br[-1]["id"], n["id"])])
+        pc = calls(f, "Pilot Check")[0]["id"]; self.assertTrue(reaches(f, pc, br[-1]["id"]))
+        sl = funcs(CB.caller_bp())["Sync Looks"] if hasattr(CB, "caller_bp") else None
+        if sl: self.assertTrue(sets(sl, "JodiHas")); self.assertIn('"IsValid"', text(sl))
 
     def test_escort_step_lets_go_when_down(self):
         f = self.fs["Escort Step"]; pc = calls(f, "Pilot Check"); self.assertEqual(len(pc), 1)

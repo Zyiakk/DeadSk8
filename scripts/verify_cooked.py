@@ -15,10 +15,10 @@ FILES = {a.rsplit("/", 1)[-1] for a in N.pak_assets()}
 STUBS = {"BlueprintToLoad_Struct", "BlueprintLoader", "DLC_Struct", "Jodi", "TKA_Controller", "Character_Player_Base"}
 BOARD_NAMES = {"Mount", "Unseat", "Vanish", "Start Mount", "Step Off", "Throw Off", "Clear Input", "Clip Step", "Rider Tick", "Idle Tick",
                "Hold Pose", "Drop Pose", "Play Fall", "End Hold", "Hard Fall Over", "PlaySlotAnimationAsDynamicMontage",
-               "Montage_SetPosition", "Montage_Stop", "Montage_IsPlaying", "LaunchCharacter", "K2_SetTimer", "Do Command", "Read Input", "Wheel Traces", "Ride Tick", "Place", "Helm", "Diag Text",
-               "Diag Tick", "Diag Off", "K2_AttachToComponent", "K2_DetachFromActor", "DisableMovement", "SetIgnoreMoveInput",
+               "Montage_SetPosition", "Montage_Stop", "Montage_IsPlaying", "LaunchCharacter", "K2_SetTimer", "Do Command", "Read Input", "Wheel Traces", "Ride Tick", "Place", "Helm",
+               "K2_AttachToComponent", "K2_DetachFromActor", "DisableMovement", "SetIgnoreMoveInput",
                "SetMovementMode", "SetViewTargetWithBlend", "LineTraceSingle", "BreakHitResult", "MakeRotFromXZ", "RotateAngleAxis",
-               "VInterpTo", "FInterpTo_Constant", "RInterpTo", "IsInputKeyDown", "AddToViewport", "SetLines", "Input Look Values",
+               "VInterpTo", "FInterpTo_Constant", "RInterpTo", "IsInputKeyDown", "AddToViewport", "Input Look Values",
                "View Sensitivity", "Apply Look", "CreateDynamicMaterialInstance", "SetTextureParameterValue", "SetVectorParameterValue",
                "LookTex", "LookDirty",
                # stage 3
@@ -42,7 +42,7 @@ BOARD_NAMES = {"Mount", "Unseat", "Vanish", "Start Mount", "Step Off", "Throw Of
                "Pilot Check", "PilotLying", "PilotBusy", "Is Ragdoll ?", "IsAnyMontagePlaying", "AltUI Vehicle Fight", "Fight", "Downs", "Fights", "Repicks",
                # stage 7: sounds, the follower line, the held course
                "Sound Step", "Play Cue", "SpawnSoundAttached", "SetVolumeMultiplier", "SetPitchMultiplier", "FadeIn", "IsPlaying",
-               "SoundVol", "EscLine", "ApHDir", "ApRevT", "ApSlowT",
+               "SoundVol", "ApHDir", "ApRevT", "ApSlowT",
                # vehicle spots (2026-12-15)
                "Racked", "LookFixed", "FromSpot",
                # 0.2.0 tasks 5 + 6: Falls hurt Jodi, Damage tears clothes, Ragdoll on hard falls
@@ -57,7 +57,7 @@ BOARD_NAMES = {"Mount", "Unseat", "Vanish", "Start Mount", "Step Off", "Throw Of
                # 2026-12-18: Hide the crosshair while riding
                "HideDotOn", "Hold Game Dot", "Free Game Dot", "Image_crosshair_point", "DotOpacity", "ApTH", "Carry Tuck", "SetAllUseCCD", "Put Clear", "Fall Tilt Tick", "FallRel0", "K2_TeleportTo", "IsSimulatingPhysics", "GetCurrentActiveMontage"} \
     | set(SM.BOARD_FUNCS) | set(SN.BP_FUNCS) | set(R.BP_FUNCS) | set(P.BP_FUNCS) | (set(C.BP_FUNCS) - set(C.CALLER_FUNCS))
-CALLER_NAMES = {"DiagAllowed", "FileExists", "Poll Keys", "Call Board", "Fresh", "IsInputKeyDown", "LineTraceSingle", "GetActorForwardVector", "K2_GetActorRotation",
+CALLER_NAMES = {"FileExists", "Poll Keys", "Call Board", "Fresh", "IsInputKeyDown", "LineTraceSingle", "GetActorForwardVector", "K2_GetActorRotation",
                 "Vector_Distance2D", "Find Lying", "Drop Board", "Load Settings", "Save Settings", "Save Soon", "Save Now", "Look Changed",
                 "Pic Tex", "Ensure Folder", "Dress", "Sync Looks", "GetAllActorsOfClass", "FileExists", "ImportFileAsTexture2D",
                 "DirectoryExists", "ExportRenderTarget", "Key_IsValid", "Get AltUI Value", "Get AltUI Color", "Get AltUI Text", "Get AltUI Key",
@@ -66,7 +66,7 @@ CALLER_NAMES = {"DiagAllowed", "FileExists", "Poll Keys", "Call Board", "Fresh",
                 # stage 5
                 "Call Hold", "Use Down", "Use Press", "GetActionMappingByName", "Focus Item Component", "Use", "CallT", "SelectObject",
                 # stage 7
-                "SoundVol", "Escort Line", "EscLine",
+                "SoundVol",
                 # vehicle spots (2026-12-15)
                 "Scan Spots", "Spot Board", "Dress Spot", "Spot Own Pic", "SpOwnN", "GetAllActorsWithTag", "Conv_NameToString", "Conv_VectorToLinearColor", "SpPose",
                 "SpGrip", "SpDeck", "SpotBoards", SPT.SPOT_TAG,
@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as d:
         mt = dump(p("TKA_Mod_Table"))["TKA_Mod_Table"]
         if "/Game/Project/Tables/DLC_Struct" not in imp_names(p("TKA_Mod_Table")) or N.MOD not in mt.get("rows", {}): errs.append("mod table %s" % mt)
         ci, bi, si = imp_names(p("BP_DS_Caller")), imp_names(p("BP_DS_Board")), imp_names(p("BP_DS_BoardSpot"))
-        for want, have, who in ((N.STAMP, ci, "caller"),) + tuple((t, ci, "caller") for t in N.STAMP_TEX) + ((N.BOARD, ci, "caller"), (N.SPOT, ci, "caller"), (N.BOARD, si, "spot"), (N.SG, ci, "caller"), (N.TEX_DECK_DEFAULT, ci, "caller"), (N.DIAG, bi, "board"), (N.BALANCE, bi, "board"),
+        for want, have, who in ((N.STAMP, ci, "caller"),) + tuple((t, ci, "caller") for t in N.STAMP_TEX) + ((N.BOARD, ci, "caller"), (N.SPOT, ci, "caller"), (N.BOARD, si, "spot"), (N.SG, ci, "caller"), (N.TEX_DECK_DEFAULT, ci, "caller"), (N.BALANCE, bi, "board"),
                                 (N.MESH_BOARD, bi, "board")) + tuple((a, bi, "board") for a in N.ANIMS) + tuple((a, ci, "caller") for a in ALTUI_IMPORTS) \
                                 + tuple((a, bi, "board") for a in BOARD_ALTUI) + tuple((SN.path(s.name), bi, "board") for s in SN.SOUNDS):
             if want not in have: errs.append("%s does not import %s" % (who, want))

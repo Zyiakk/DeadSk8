@@ -5,7 +5,7 @@
 # the board by scripts/import_sounds.py) -> board mesh in Blender (tools/blender/ds_board.py, from scripts/deadsk8/model.py) -> the
 # rider's animations on her kit rig (tools/blender/ds_rider.py, read from AltUI's kit export in $EXTRACTED; scripts/deadsk8/anims.py spec)
 # -> unit tests (incl. the 2D ride simulation) -> kit import (scripts/import_board.py) -> BPGen twice: the animations first (their own
-# manifest beside the FBX files; the board's Blueprint names them), then augments, W_DS_Diag, BP_DS_Board, W_DS_Stamp, BP_DS_Caller, loader and
+# manifest beside the FBX files; the board's Blueprint names them), then augments, BP_DS_Board, W_DS_Stamp, BP_DS_Caller, loader and
 # mod tables -> kit test (scripts/test_ride_kit.py) -> Wine cook -> pak -> verify_modpak.py + scripts/verify_cooked.py -> Mods/.
 # The game must be closed (ue.sh and wincook.sh refuse otherwise).
 # Needs in the kit: /Game/Mod/TKA_BlueprintLoader/BlueprintToLoad_Struct and /Game/Project/Tables/DLC_Struct (stand-ins, never

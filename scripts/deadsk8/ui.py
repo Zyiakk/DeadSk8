@@ -8,7 +8,6 @@ from deadsk8 import look as L, names as N, sound as SN, settings as ST, stamp as
 ENTRY = "DeadSk8"; CAPTION = "DeadSk8"
 ROW = "DS_"                       # row names carry the mod's prefix (MOD_UI.md, "Row names")
 CALL_KEY = "CallKey"
-DIAG_KEY = "DiagKey"                # play test 3: no field any more; the caller's variable for the panel key (settings.KEY_DIAG)
 DROP = "Drop"
 LIKE_JODI, PICTURE, GRIP = "LikeJodi", "Deck", "Grip"
 VOLUME = "Volume"                 # stage 7: "Sound volume" (SoundVol), one value for every board (not per figure)
@@ -17,8 +16,7 @@ VOLUME = "Volume"                 # stage 7: "Sound volume" (SoundVol), one valu
 KEY_FIELDS = [("KeyPush", "Push", ST.KEY_PUSH), ("KeyBrake", "Brake", ST.KEY_BRAKE), ("KeyLeft", "Carve left", ST.KEY_LEFT),
               ("KeyRight", "Carve right", ST.KEY_RIGHT), ("KeyPop", "Ollie", ST.KEY_POP), ("KeyTrick", "Flip trick / grab", ST.KEY_TRICK),
               ("KeyGrind", "Grind / manual", ST.KEY_GRIND), ("KeyTilt", "Air control", ST.KEY_TILT), ("KeyChrist", "Christ Air", ST.KEY_CHRIST)]
-KEYS = [CALL_KEY] + [k for k, *_ in KEY_FIELDS]   # Key fields; their variables in BP_DS_Caller and SG_DeadSk8 carry the same names. Play
-                                  # test 3: the diagnostic panel is no setting (no field, not saved); settings.DIAG_FILE switches it on for us
+KEYS = [CALL_KEY] + [k for k, *_ in KEY_FIELDS]   # Key fields; their variables in BP_DS_Caller and SG_DeadSk8 carry the same names
 KEY_DEFAULT = dict([(CALL_KEY, ST.KEY_CALL)] + [(k, d) for k, _, d in KEY_FIELDS])
 KEY_MIN = {"Min": 1.0}             # 0.2.0: AltUI 3.4.0 lets a Key field with Min 1 take mouse buttons (MOD_UI.md)
 # 0.2.0: Jodi's riding options (only her board; followers stay as they are). TURN: the slider "Turning (%)", saved in percent
@@ -51,7 +49,8 @@ DISPLAY = {"J": "J", "W": "W", "S": "S", "A": "A", "D": "D", "Q": "Q", "SpaceBar
 HELP = [
     ("HeadFoot", "On foot", ""),
     ("HelpCall", "Call board", "[{CallKey}] Tap: call your board. Near a lying board you step onto it instead."),
-    ("HelpCallHold", "Pick up / put away", "[{CallKey}] Hold 0.5 s: pick up a lying board, or put away the one you carry."),
+    ("HelpCallHold", "Pick up / put away", "[{CallKey}] Hold 0.5 s: pick up a lying board, or put away the one you carry. "
+                                            "Drawing her weapon puts it away too."),
     ("HelpUse", "Step on", "[E] Step onto the board in front of you (when nothing else of the game is in focus)."),
     ("HeadRide", "Riding", ""),
     ("HelpPush", "Push", "[{KeyPush}] 10 m/s in about 2 s; keep holding for up to 18 m/s (about 5.5 s more). Big ramps need that speed."),
